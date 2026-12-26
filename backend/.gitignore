@@ -1,0 +1,17 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Secrets & local overrides
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+secrets.json
+
+# Private uploaded files (patient reports & photos)
+private_storage/

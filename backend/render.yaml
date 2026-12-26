@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: vmart-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: starter
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: Jwt__Secret
+        generateValue: true
+      - key: Jwt__Issuer
+        value: VMart.Api
+      - key: Jwt__Audience
+        value: VMart.Client
+      - key: Cors__AllowedOrigins__0
+        sync: false
+      - key: SMS_API_KEY
+        sync: false
+      - key: SMS_OTP_TEMPLATE
+        sync: false
+      - key: PaymentGateway__WebhookSecret
+        sync: false
+      - key: Storage__PrivateRoot
+        value: /var/vmart/private_storage

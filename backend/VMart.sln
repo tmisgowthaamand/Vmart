@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VMart.Core", "VMart.Core\VMart.Core.csproj", "{8D950CA7-2004-403B-B735-2FFC51BB6FC3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VMart.Infrastructure", "VMart.Infrastructure\VMart.Infrastructure.csproj", "{F8D51028-6986-4A48-8B41-E9512DC158F9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VMart.Api", "VMart.Api\VMart.Api.csproj", "{53880429-BEF1-4555-8F4E-09F950CDBB52}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8D950CA7-2004-403B-B735-2FFC51BB6FC3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8D950CA7-2004-403B-B735-2FFC51BB6FC3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8D950CA7-2004-403B-B735-2FFC51BB6FC3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8D950CA7-2004-403B-B735-2FFC51BB6FC3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F8D51028-6986-4A48-8B41-E9512DC158F9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F8D51028-6986-4A48-8B41-E9512DC158F9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F8D51028-6986-4A48-8B41-E9512DC158F9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F8D51028-6986-4A48-8B41-E9512DC158F9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{53880429-BEF1-4555-8F4E-09F950CDBB52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{53880429-BEF1-4555-8F4E-09F950CDBB52}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{53880429-BEF1-4555-8F4E-09F950CDBB52}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{53880429-BEF1-4555-8F4E-09F950CDBB52}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

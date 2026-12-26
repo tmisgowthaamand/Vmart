@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+:root {
+  --main: #56358a;
+  --sun: #f5bd1f;
+  --onsun: #1d1430;
+  --bg: #ffffff;
+  --canvas: #faf9f5;
+  --ink: #141413;
+  --soft: #5f5b55;
+  --line: #e6e3dc;
+  --tint: color-mix(in srgb, var(--main) 6%, var(--bg));
+  --link: var(--main);
+  --bad: #b3202c;
+
+  /* Claude-inspired editorial font pairing (no Google Fonts) */
+  --font-display: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+h3,
+nav,
+button,
+input,
+select,
+textarea,
+table,
+th,
+td,
+label,
+small {
+  font-family: var(--font-sans);
+}
+
+p {
+  line-height: 1.58;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.vmart-table-wrap {
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04);
+}
+
+.vmart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.vmart-table thead tr {
+  background: #f5f4ee;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.vmart-table th {
+  padding: 10px 14px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.vmart-table tbody tr {
+  border-bottom: 1px solid var(--line);
+  transition: background-color 0.12s ease;
+}
+
+.vmart-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.vmart-table tbody tr:hover {
+  background: #faf9f5;
+}
+
+.vmart-table td {
+  padding: 11px 14px;
+  vertical-align: middle;
+}
+
+/* Blood tube rack styling from wireframe */
+.tube-icon {
+  display: block;
+  width: 32px;
+  height: 92px;
+  border-radius: 5px 5px 16px 16px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.55), rgba(255,255,255,0.2) 30%, rgba(255,255,255,0.12) 75%, rgba(255,255,255,0.4)),
+    color-mix(in srgb, var(--main) 35%, rgba(136,136,136,0.25));
+  position: relative;
+  transition: transform 0.2s ease;
+}
+
+.tube-icon::before {
+  content: "";
+  position: absolute;
+  inset: -3px -5px auto;
+  height: 27px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 35%, rgba(0,0,0,0.2)) var(--tube-c, #a987e0);
+}
+
+.tube-icon::after {
+  content: "";
+  position: absolute;
+  inset: auto 4px 4px;
+  height: 42px;
+  border-radius: 2px 2px 12px 12px;
+  background: var(--tube-c, #a987e0);
+}
+
+.tube-btn:hover .tube-icon {
+  transform: translateY(-5px);
+}

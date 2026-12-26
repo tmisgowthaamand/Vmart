@@ -1,0 +1,252 @@
+"use client";
+
+import React, { useEffect } from "react";
+import { CATEGORIES, CATEGORY_ICONS, getCategory } from "@/lib/constants";
+import { useVMart } from "@/lib/store";
+import { X } from "lucide-react";
+
+export function BrandLogo({ className = "" }: { className?: string }) {
+  const { logoUrl } = useVMart();
+  return (
+    <span
+      className={`inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 h-11 ${className}`}
+    >
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={logoUrl}
+          alt="AVMLabs VSoft"
+          className="max-h-[34px] max-w-[170px] object-contain block"
+        />
+      ) : (
+        <span className="font-extrabold text-[#1b1724] text-sm">AVMLabs logo</span>
+      )}
+    </span>
+  );
+}
+
+export function MaterialThumb({
+  categoryId,
+  photos,
+  size = "t",
+  onClick,
+  label,
+}: {
+  categoryId: string;
+  photos?: string[];
+  size?: "t" | "l" | "xl";
+  onClick?: () => void;
+  label?: string;
+}) {
+  const cat = getCategory(categoryId);
+  const sizeClass =
+    size === "l"
+      ? "w-full h-[150px]"
+      : size === "xl"
+      ? "w-full h-[min(46vh,340px)]"
+      : "w-[60px] h-[60px] shrink-0";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label || "View material photo"}
+      style={{ color: cat.color }}
+      className={`relative grid place-items-center overflow-hidden rounded-lg border border-[var(--line)] bg-white p-0 cursor-pointer ${sizeClass}`}
+    >
+      {photos && photos[0] ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={photos[0]}
+          alt={label || "Material"}
+          className="absolute inset-0 h-full w-full object-contain"
+        />
+      ) : (
+        <svg
+          viewBox="0 0 64 64"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={3}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          className="h-[62%] w-[56%]"
+          aria-hidden="true"
+        >
+          <path d={CATEGORY_ICONS[categoryId] || CATEGORY_ICONS.blood} />
+        </svg>
+      )}
+      {size === "l" && (
+        <span className="absolute bottom-1.5 right-1.5 rounded bg-white/95 px-1.5 py-0.5 text-xs text-[#1b1724] shadow-sm">
+          {photos && photos.length
+            ? `${photos.length} photo${photos.length > 1 ? "s" : ""}`
+            : "No photo yet"}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function TubeRack({
+  decorative = false,
+  selectedCategory = "",
+  onSelectCategory,
+}: {
+  decorative?: boolean;
+  selectedCategory?: string;
+  onSelectCategory?: (id: string) => void;
+}) {
+  return (
+    <div
+      className={`grid gap-x-1.5 gap-y-4 ${
+        decorative
+          ? "grid-cols-5 mt-auto"
+          : "grid-cols-[repeat(auto-fit,minmax(88px,1fr))]"
+      }`}
+    >
+      {CATEGORIES.map((c) => {
+        const active = selectedCategory === c.id;
+        if (decorative) {
+          return (
+            <div
+              key={c.id}
+              className="flex flex-col items-center gap-2 px-0.5 py-1 text-center text-xs leading-tight"
+              style={{ ["--tube-c" as string]: c.color }}
+            >
+              <i className="tube-icon" />
+              <span>{c.name}</span>
+            </div>
+          );
+        }
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onSelectCategory?.(active ? "" : c.id)}
+            aria-pressed={active}
+            style={{ ["--tube-c" as string]: c.color }}
+            className={`tube-btn flex flex-col items-center gap-2 rounded-lg border-0 px-1 py-2 text-center text-sm leading-tight cursor-pointer transition ${
+              active
+                ? "bg-[var(--tint)] font-extrabold shadow-[inset_0_-3px_0_var(--sun)]"
+                : "hover:bg-[var(--tint)]/50"
+            }`}
+          >
+            <i className="tube-icon" />
+            <span>{c.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StatusStepper({
+  steps,
+  currentStep,
+}: {
+  steps: string[];
+  currentStep: number;
+}) {
+  return (
+    <div className="my-2.5 grid grid-cols-5 gap-1 text-xs leading-tight">
+      {steps.map((label, idx) => (
+        <span
+          key={label}
+          className={`border-t-[6px] pt-1.5 ${
+            idx <= currentStep
+              ? "border-[var(--sun)] font-semibold text-[var(--ink)]"
+              : "border-[var(--line)] text-[var(--soft)]"
+          }`}
+        >
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function KpiRow({ items }: { items: { value: string | number; label: string }[] }) {
+  return (
+    <div className="mb-5 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+      {items.map((k, idx) => (
+        <div
+          key={idx}
+          className="rounded-xl border border-[var(--line)] bg-white px-4 py-3.5 shadow-xs"
+        >
+          <span className="block text-xs font-medium text-[var(--soft)]">
+            {k.label}
+          </span>
+          <b
+            className="mt-1 block text-[clamp(22px,2.5vw,28px)] font-semibold leading-tight tracking-tight text-[var(--ink)] tabular-nums"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {k.value}
+          </b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && open) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-2xl bg-[var(--bg)] p-6 text-[var(--ink)] shadow-2xl"
+      >
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <h2 className="text-xl font-semibold tracking-[-0.015em]">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1.5 text-[var(--soft)] hover:bg-[var(--tint)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Toast() {
+  const { toastMsg } = useVMart();
+  if (!toastMsg) return null;
+  return (
+    <div
+      role="status"
+      className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--ink)] px-4 py-3 text-sm font-medium text-[var(--bg)] shadow-lg"
+    >
+      {toastMsg}
+    </div>
+  );
+}
