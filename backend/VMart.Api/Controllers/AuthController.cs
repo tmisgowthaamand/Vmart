@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using VMart.Core.DTOs;
 using VMart.Core.Entities;
 using VMart.Core.Interfaces;
@@ -26,22 +27,26 @@ public class AuthController : ControllerBase
     private readonly IOtpSender _otp;
     private readonly IAuditService _audit;
     private readonly IWebHostEnvironment _env;
+    private readonly IConfiguration _config;
 
-    public AuthController(VMartDbContext db, ITokenService tokens, IOtpSender otp, IAuditService audit, IWebHostEnvironment env)
+    public AuthController(VMartDbContext db, ITokenService tokens, IOtpSender otp, IAuditService audit, IWebHostEnvironment env, IConfiguration config)
     {
         _db = db;
         _tokens = tokens;
         _otp = otp;
         _audit = audit;
         _env = env;
+        _config = config;
     }
 
-    /// <summary>Return active login account choices (userCode + displayName only, no secrets) in Development only.</summary>
+    /// <summary>Return active login account choices (userCode + displayName only, no secrets) in Development or when AUTH_ENABLE_ACCOUNT_SELECTOR=true.</summary>
     [AllowAnonymous]
     [HttpGet("accounts")]
     public async Task<IActionResult> GetAccounts([FromQuery] string role)
     {
-        if (!_env.IsDevelopment())
+        var enabled = _env.IsDevelopment() ||
+                      string.Equals(_config["AUTH_ENABLE_ACCOUNT_SELECTOR"], "true", StringComparison.OrdinalIgnoreCase);
+        if (!enabled)
             return NotFound();
         var normalized = (role ?? string.Empty).Trim();
         if (string.Equals(normalized, UserRoles.Lab, StringComparison.OrdinalIgnoreCase) ||
