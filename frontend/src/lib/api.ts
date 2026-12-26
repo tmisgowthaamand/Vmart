@@ -1,7 +1,14 @@
 import { UserRole } from "@/types/vmart";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5114/api";
+function normalizeApiBaseUrl(raw?: string): string {
+  const cleaned = (raw || "http://localhost:5114/api")
+    .trim()
+    .replace(/^(https?:\/\/)+/i, (m) => (m.toLowerCase().startsWith("https") ? "https://" : "http://"))
+    .replace(/\/+$/, "");
+  return cleaned;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 const TOKEN_KEY = "vmart_access_token";
 
