@@ -249,6 +249,14 @@ app.Use(async (ctx, next) =>
 });
 
 app.MapHealthChecks("/health");
+app.MapGet("/", () => Microsoft.AspNetCore.Http.Results.Ok(new
+{
+    service = "VMart API",
+    version = "v1",
+    status = "Running",
+    health = "/health",
+    api = "/api/settings"
+}));
 app.MapGet("/api/settings", async (VMartDbContext db) =>
 {
     var dict = await db.AppSettings.ToDictionaryAsync(s => s.Key, s => s.Value);
