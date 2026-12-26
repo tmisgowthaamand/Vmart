@@ -253,7 +253,7 @@ export function AdminPortal() {
   };
 
   return (
-    <section className="mx-auto max-w-[1280px] px-[max(16px,2.5vw)] py-5">
+    <section className="mx-auto max-w-[1320px] px-3 py-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
       {/* OVERVIEW */}
       {activeTab === "overview" && (
         <div>

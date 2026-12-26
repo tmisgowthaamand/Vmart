@@ -1,5 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#4c2a85",
+};
 
 export const metadata: Metadata = {
   title: "VMart — AVMLabs B2B Store & Referral Testing Portal",

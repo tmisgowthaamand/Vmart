@@ -97,10 +97,10 @@ export function TubeRack({
 }) {
   return (
     <div
-      className={`grid gap-x-1.5 gap-y-4 ${
+      className={`gap-x-1.5 gap-y-4 ${
         decorative
-          ? "grid-cols-5 mt-auto"
-          : "grid-cols-[repeat(auto-fit,minmax(88px,1fr))]"
+          ? "grid grid-cols-5 mt-auto"
+          : "no-scrollbar flex overflow-x-auto pb-2 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(88px,1fr))] sm:overflow-visible sm:pb-0"
       }`}
     >
       {CATEGORIES.map((c) => {
@@ -124,10 +124,10 @@ export function TubeRack({
             onClick={() => onSelectCategory?.(active ? "" : c.id)}
             aria-pressed={active}
             style={{ ["--tube-c" as string]: c.color }}
-            className={`tube-btn flex flex-col items-center gap-2 rounded-lg border-0 px-1 py-2 text-center text-sm leading-tight cursor-pointer transition ${
+            className={`tube-btn flex min-w-[78px] shrink-0 flex-col items-center gap-2 rounded-xl border-0 px-2 py-2.5 text-center text-xs sm:min-w-0 sm:text-[13px] leading-tight cursor-pointer transition ${
               active
-                ? "bg-[var(--tint)] font-extrabold shadow-[inset_0_-3px_0_var(--sun)]"
-                : "hover:bg-[var(--tint)]/50"
+                ? "bg-[var(--tint)] font-bold text-[var(--main)] shadow-[inset_0_-3px_0_var(--sun)]"
+                : "hover:bg-white hover:shadow-xs"
             }`}
           >
             <i className="tube-icon" />
@@ -172,7 +172,7 @@ export function KpiRow({ items }: { items: { value: string | number; label: stri
     "border-t-[#10b981]",
   ];
   return (
-    <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className="mb-6 grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-4 sm:gap-4">
       {items.map((k, idx) => (
         <div
           key={idx}
@@ -215,7 +215,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -224,7 +224,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-6 text-[var(--ink)] shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-[640px] overflow-y-auto rounded-t-2xl border border-[var(--line)] bg-white p-5 pb-[max(20px,env(safe-area-inset-bottom))] text-[var(--ink)] shadow-2xl sm:rounded-2xl sm:p-6"
       >
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-xl font-semibold tracking-[-0.015em]">{title}</h2>
