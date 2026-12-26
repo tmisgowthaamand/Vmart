@@ -5,7 +5,18 @@ import { ROLES_META } from "@/lib/constants";
 import { apiRequest, apiSendOtp } from "@/lib/api";
 import { useVMart } from "@/lib/store";
 import { UserRole } from "@/types/vmart";
-import { BrandLogo, TubeRack } from "./SharedUI";
+import {
+  Building2,
+  CheckCircle2,
+  FlaskConical,
+  Lock,
+  Microscope,
+  Package,
+  ReceiptText,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
+import { BrandLogo } from "./SharedUI";
 
 interface LoginAccountOption {
   userCode: string;
@@ -19,6 +30,12 @@ function getDemoPassword() {
 function getDemoAdminUser() {
   return process.env.NEXT_PUBLIC_DEMO_ADMIN_USER || "";
 }
+
+const ROLE_ICONS: Record<UserRole, React.ReactNode> = {
+  admin: <ShieldCheck className="h-5 w-5" />,
+  client: <Building2 className="h-5 w-5" />,
+  outlab: <Microscope className="h-5 w-5" />,
+};
 
 export function LoginView() {
   const { signInWithApi, verifyOtpWithApi } = useVMart();
@@ -112,177 +129,265 @@ export function LoginView() {
   };
 
   return (
-    <div className="grid min-h-screen grid-cols-1 md:grid-cols-[1.1fr_1fr]">
-      {/* Left Brand Panel */}
-      <section className="flex flex-col gap-5 overflow-hidden bg-[var(--main)] p-6 text-white md:p-14">
-        <div>
-          <BrandLogo />
+    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-[1.12fr_1fr]">
+      {/* Left Brand Hero Panel */}
+      <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#231043] via-[#4c2a85] to-[#6336ab] p-7 text-white lg:p-14">
+        {/* Subtle ambient dot-grid & radial glow */}
+        <div className="vmart-hero-grid pointer-events-none absolute inset-0 opacity-50" />
+        <div className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-[#f5b718]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#8b5cf6]/30 blur-3xl" />
+
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <BrandLogo className="shadow-lg border-white/20" />
+            <div className="border-l border-white/25 pl-3">
+              <b className="block text-xl font-bold tracking-tight">VMart</b>
+              <span className="text-[11px] font-medium uppercase tracking-widest text-white/70">
+                AVMLabs B2B Platform
+              </span>
+            </div>
+          </div>
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium backdrop-blur-sm">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#f5b718]" />
+            India Diagnostic Network
+          </span>
         </div>
-        <h1 className="max-w-[16ch] text-[clamp(34px,4.2vw,48px)] font-semibold leading-[1.08] tracking-[-0.025em]">
-          VMart, the one-stop store for labs
-        </h1>
-        <p className="max-w-[44ch] text-[16px] leading-relaxed text-white/85">
-          Order every material your lab needs, and send the tests you do not run to an
-          outlab.
-        </p>
-        <div className="hidden md:block mt-auto">
-          <TubeRack decorative />
+
+        <div className="relative z-10 my-10 lg:my-0">
+          <h1 className="max-w-[15ch] text-[clamp(30px,3.8vw,46px)] font-bold leading-[1.1] tracking-[-0.03em]">
+            The modern supply & referral hub for labs.
+          </h1>
+          <p className="mt-4 max-w-[46ch] text-[15.5px] leading-relaxed text-white/80">
+            Procure diagnostic reagents, equipment, and consumables — and seamlessly route specialized tests to accredited Outlab partners with GST-ready billing.
+          </p>
+
+          <div className="mt-8 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-4 backdrop-blur-sm">
+              <Package className="h-5 w-5 text-[#f5b718]" />
+              <b className="mt-2.5 block text-sm font-semibold">Lab Materials</b>
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                Tubes, kits, reagents, QC & analysers in one catalog.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-4 backdrop-blur-sm">
+              <FlaskConical className="h-5 w-5 text-[#f5b718]" />
+              <b className="mt-2.5 block text-sm font-semibold">Outlab Routing</b>
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                Sample tracking & expiring signed report downloads.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-4 backdrop-blur-sm">
+              <ReceiptText className="h-5 w-5 text-[#f5b718]" />
+              <b className="mt-2.5 block text-sm font-semibold">GST & Credit</b>
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                Automated CGST/SGST/IGST PDF invoices & credit limits.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/15 pt-5 text-xs text-white/75">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#f5b718]" />
+            Role-isolated API
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Lock className="h-3.5 w-3.5 text-[#f5b718]" />
+            Encrypted PostgreSQL
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Smartphone className="h-3.5 w-3.5 text-[#f5b718]" />
+            SMS OTP Secured
+          </span>
         </div>
       </section>
 
-      {/* Right Sign-In Panel */}
-      <section className="flex flex-col justify-center bg-[var(--canvas)] p-6 md:p-14">
-        <form onSubmit={handleLogin} className="mx-auto grid w-full max-w-[460px] gap-3.5">
-          <h2 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-            Sign in
-          </h2>
+      {/* Right Sign-In Card Panel */}
+      <section className="flex flex-col items-center justify-center bg-[var(--canvas)] p-6 lg:p-12">
+        <form
+          onSubmit={handleLogin}
+          className="w-full max-w-[460px] rounded-2xl border border-[var(--line)] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_16px_40px_-20px_rgba(15,23,42,0.14)] sm:p-8"
+        >
+          <div className="mb-6">
+            <h2 className="text-[24px] font-bold tracking-tight text-[var(--ink)]">
+              Sign in to VMart
+            </h2>
+            <p className="mt-1 text-sm text-[var(--soft)]">
+              Select your portal to continue securely.
+            </p>
+          </div>
 
-          {(Object.entries(ROLES_META) as [UserRole, { title: string; subtitle: string }][]).map(
-            ([key, meta]) => {
-              const pressed = role === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => selectRole(key)}
-                  aria-pressed={pressed}
-                  className={`block w-full rounded-[10px] border px-4 py-3 text-left transition cursor-pointer ${
-                    pressed
-                      ? "border-[var(--main)] bg-white ring-1 ring-[var(--main)] shadow-xs"
-                      : "border-[var(--line)] bg-white hover:border-[var(--main)]/40"
-                  }`}
-                >
-                  <b className="block text-[16px] font-semibold text-[var(--ink)]">
-                    {meta.title} login
-                  </b>
-                  <span className="text-[13.5px] text-[var(--soft)]">{meta.subtitle}</span>
-                </button>
-              );
-            }
-          )}
-
-          {role !== "admin" && (
-            <label className="grid gap-1 text-sm font-semibold">
-              {role === "client" ? "Lab account" : "Outlab account"}
-              <select
-                value={activeSelectedCode}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  if (role === "client") setSelectedLabCode(code);
-                  else setSelectedOutlabCode(code);
-                  setUserId(code);
-                  setOtpSent(false);
-                  setOtpCode("");
-                  setInfoMsg("");
-                  setErrorMsg("");
-                }}
-                className="min-h-[44px] w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-base font-normal"
-              >
-                {activeAccounts.length === 0 ? (
-                  <option value="">Loading accounts...</option>
-                ) : (
-                  activeAccounts.map((acc) => (
-                    <option key={acc.userCode} value={acc.userCode}>
-                      {acc.displayName}
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className={`grid gap-1 text-sm font-semibold ${otpMode && !otpSent ? "sm:col-span-2" : ""}`}>
-              User ID
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={userId}
-                onChange={(e) => {
-                  setUserId(e.target.value);
-                  setOtpSent(false);
-                }}
-                placeholder="Enter user ID"
-                className="min-h-[44px] w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-base font-normal"
-              />
-            </label>
-            {otpMode ? (
-              otpSent && (
-                <label className="grid gap-1 text-sm font-semibold">
-                  6-digit OTP
-                  <input
-                    type="text"
-                    required
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
-                    placeholder="Enter OTP"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-base font-normal tracking-widest"
-                  />
-                </label>
-              )
-            ) : (
-              <label className="grid gap-1 text-sm font-semibold">
-                Password
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="min-h-[44px] w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-base font-normal"
-                />
-              </label>
+          <div className="grid gap-2.5">
+            {(Object.entries(ROLES_META) as [UserRole, { title: string; subtitle: string }][]).map(
+              ([key, meta]) => {
+                const pressed = role === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => selectRole(key)}
+                    aria-pressed={pressed}
+                    className={`flex w-full items-center gap-3.5 rounded-xl border px-4 py-3 text-left transition cursor-pointer ${
+                      pressed
+                        ? "border-[var(--main)] bg-[var(--tint)] ring-1 ring-[var(--main)]/20"
+                        : "border-[var(--line)] bg-white hover:border-[#cbd5e1] hover:bg-[#f8fafc]"
+                    }`}
+                  >
+                    <span
+                      className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg transition ${
+                        pressed
+                          ? "bg-[var(--main)] text-white shadow-sm"
+                          : "bg-[#f1f5f9] text-[#475569]"
+                      }`}
+                    >
+                      {ROLE_ICONS[key]}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-[14.5px] font-semibold text-[var(--ink)]">
+                        {meta.title} login
+                      </b>
+                      <span className="block truncate text-[12.5px] text-[var(--soft)]">
+                        {meta.subtitle}
+                      </span>
+                    </span>
+                    {pressed && (
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-[var(--main)]" />
+                    )}
+                  </button>
+                );
+              }
             )}
           </div>
 
-          {infoMsg && (
-            <p className="rounded-lg border border-[var(--main)]/25 bg-[var(--tint)] px-3 py-2 text-xs font-medium text-[var(--ink)]">
-              {infoMsg}
-            </p>
-          )}
+          <div className="mt-5 grid gap-3.5">
+            {role !== "admin" && (
+              <label className="grid gap-1.5 text-[13px] font-semibold text-[#334155]">
+                {role === "client" ? "Lab account" : "Outlab account"}
+                <select
+                  value={activeSelectedCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    if (role === "client") setSelectedLabCode(code);
+                    else setSelectedOutlabCode(code);
+                    setUserId(code);
+                    setOtpSent(false);
+                    setOtpCode("");
+                    setInfoMsg("");
+                    setErrorMsg("");
+                  }}
+                  className="h-11 w-full rounded-xl border border-[var(--line)] bg-[#f8fafc] px-3.5 text-sm font-medium text-[var(--ink)] transition focus:bg-white"
+                >
+                  {activeAccounts.length === 0 ? (
+                    <option value="">Loading accounts...</option>
+                  ) : (
+                    activeAccounts.map((acc) => (
+                      <option key={acc.userCode} value={acc.userCode}>
+                        {acc.displayName}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            )}
 
-          {errorMsg && (
-            <p className="rounded-lg border border-[var(--bad)]/30 bg-[var(--bad)]/5 px-3 py-2 text-xs font-medium text-[var(--bad)]">
-              {errorMsg}
-            </p>
-          )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className={`grid gap-1.5 text-[13px] font-semibold text-[#334155] ${otpMode && !otpSent ? "sm:col-span-2" : ""}`}>
+                User ID
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={userId}
+                  onChange={(e) => {
+                    setUserId(e.target.value);
+                    setOtpSent(false);
+                  }}
+                  placeholder="Enter user ID"
+                  className="h-11 w-full rounded-xl border border-[var(--line)] bg-[#f8fafc] px-3.5 text-sm font-normal text-[var(--ink)] transition focus:bg-white"
+                />
+              </label>
+              {otpMode ? (
+                otpSent && (
+                  <label className="grid gap-1.5 text-[13px] font-semibold text-[#334155]">
+                    6-digit OTP
+                    <input
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="••••••"
+                      className="h-11 w-full rounded-xl border border-[var(--line)] bg-[#f8fafc] px-3.5 text-sm font-semibold tracking-[0.25em] text-[var(--ink)] transition focus:bg-white"
+                    />
+                  </label>
+                )
+              ) : (
+                <label className="grid gap-1.5 text-[13px] font-semibold text-[#334155]">
+                  Password
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    className="h-11 w-full rounded-xl border border-[var(--line)] bg-[#f8fafc] px-3.5 text-sm font-normal text-[var(--ink)] transition focus:bg-white"
+                  />
+                </label>
+              )}
+            </div>
 
-          <button
-            type="submit"
-            disabled={loading || !userId.trim() || (otpMode ? (otpSent && otpCode.trim().length < 6) : !password)}
-            className="min-h-[46px] w-full rounded-lg bg-[var(--sun)] px-4 py-2.5 text-base font-bold text-[var(--onsun)] hover:brightness-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {loading
-              ? otpMode
-                ? otpSent
-                  ? "Verifying..."
-                  : "Sending OTP..."
-                : "Signing in..."
-              : otpMode
-                ? otpSent
-                  ? `Verify OTP & sign in as ${ROLES_META[role].title}`
-                  : "Send SMS OTP"
-                : `Sign in as ${ROLES_META[role].title}`}
-          </button>
+            {infoMsg && (
+              <p className="rounded-xl border border-[var(--main)]/20 bg-[var(--tint)] px-3.5 py-2.5 text-xs font-medium text-[var(--main)]">
+                {infoMsg}
+              </p>
+            )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setOtpMode((v) => !v);
-              setOtpSent(false);
-              setOtpCode("");
-              setInfoMsg("");
-              setErrorMsg("");
-            }}
-            className="text-center text-xs font-semibold text-[var(--main)] hover:underline cursor-pointer"
-          >
-            {otpMode ? "Sign in with password instead" : "Sign in with SMS OTP"}
-          </button>
+            {errorMsg && (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[var(--bad)]">
+                {errorMsg}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || !userId.trim() || (otpMode ? (otpSent && otpCode.trim().length < 6) : !password)}
+              className="mt-1 h-11 w-full rounded-xl bg-[var(--sun)] px-4 text-sm font-bold text-[var(--onsun)] shadow-sm transition hover:brightness-95 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {loading
+                ? otpMode
+                  ? otpSent
+                    ? "Verifying..."
+                    : "Sending OTP..."
+                  : "Signing in..."
+                : otpMode
+                  ? otpSent
+                    ? `Verify OTP & sign in as ${ROLES_META[role].title}`
+                    : "Send SMS OTP"
+                  : `Sign in as ${ROLES_META[role].title}`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOtpMode((v) => !v);
+                setOtpSent(false);
+                setOtpCode("");
+                setInfoMsg("");
+                setErrorMsg("");
+              }}
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--main)] hover:underline cursor-pointer pt-1"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              {otpMode ? "Sign in with password instead" : "Sign in with SMS OTP"}
+            </button>
+          </div>
         </form>
+
+        <p className="mt-6 text-center text-xs text-[var(--soft)]">
+          Protected with role-based access, audit logs & 15-min idle timeout
+        </p>
       </section>
     </div>
   );

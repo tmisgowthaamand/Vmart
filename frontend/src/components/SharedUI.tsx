@@ -165,20 +165,25 @@ export function StatusStepper({
 }
 
 export function KpiRow({ items }: { items: { value: string | number; label: string }[] }) {
+  const accents = [
+    "border-t-[var(--main)]",
+    "border-t-[#2563eb]",
+    "border-t-[var(--sun)]",
+    "border-t-[#10b981]",
+  ];
   return (
-    <div className="mb-5 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+    <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       {items.map((k, idx) => (
         <div
           key={idx}
-          className="rounded-xl border border-[var(--line)] bg-white px-4 py-3.5 shadow-xs"
+          className={`rounded-2xl border border-[var(--line)] border-t-[3px] ${
+            accents[idx % accents.length]
+          } bg-white px-5 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md`}
         >
-          <span className="block text-xs font-medium text-[var(--soft)]">
+          <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[var(--soft)]">
             {k.label}
           </span>
-          <b
-            className="mt-1 block text-[clamp(22px,2.5vw,28px)] font-semibold leading-tight tracking-tight text-[var(--ink)] tabular-nums"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
+          <b className="mt-2 block text-[clamp(22px,2.4vw,30px)] font-bold leading-tight tracking-tight text-[var(--ink)] tabular-nums">
             {k.value}
           </b>
         </div>
@@ -210,7 +215,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -219,7 +224,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-2xl bg-[var(--bg)] p-6 text-[var(--ink)] shadow-2xl"
+        className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-6 text-[var(--ink)] shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-xl font-semibold tracking-[-0.015em]">{title}</h2>
@@ -244,7 +249,7 @@ export function Toast() {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[var(--ink)] px-4 py-3 text-sm font-medium text-[var(--bg)] shadow-lg"
+      className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-medium text-white shadow-xl"
     >
       {toastMsg}
     </div>
