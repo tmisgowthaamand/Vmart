@@ -306,7 +306,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     setPics({});
     setReportFiles({});
     setCart({});
-    if (reason) showToast(reason);
+    if (typeof reason === "string" && reason) showToast(reason);
   }, [apiConnected, showToast]);
 
   // Auto-logout on HTTP 401 (expired/revoked JWT)

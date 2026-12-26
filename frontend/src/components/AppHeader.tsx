@@ -43,7 +43,7 @@ export function AppHeader() {
             </div>
             <button
               type="button"
-              onClick={signOut}
+              onClick={() => signOut()}
               className="h-9 rounded-lg border border-[var(--line)] bg-white px-3.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--main)] hover:bg-[var(--tint)] hover:text-[var(--main)] cursor-pointer"
             >
               Sign out
