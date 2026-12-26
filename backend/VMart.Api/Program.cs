@@ -218,7 +218,8 @@ else
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment() || !string.IsNullOrEmpty(builder.Configuration["ASPNETCORE_HTTPS_PORT"]))
+    app.UseHttpsRedirection();
 app.UseCors("VMartFrontend");
 app.UseRateLimiter();
 app.UseAuthentication();
