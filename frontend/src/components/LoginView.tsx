@@ -8,15 +8,11 @@ import { UserRole } from "@/types/vmart";
 import {
   Building2,
   CheckCircle2,
-  FlaskConical,
-  Lock,
   Microscope,
-  Package,
-  ReceiptText,
   ShieldCheck,
   Smartphone,
 } from "lucide-react";
-import { BrandLogo } from "./SharedUI";
+import { BrandLogo, TubeRack } from "./SharedUI";
 
 interface LoginAccountOption {
   userCode: string;
@@ -154,51 +150,17 @@ export function LoginView() {
         </div>
 
         <div className="relative z-10 my-5 lg:my-0">
-          <h1 className="max-w-[16ch] text-[clamp(26px,3.4vw,42px)] font-bold leading-[1.12] tracking-[-0.03em]">
-            The modern supply & referral hub for labs.
+          <h1 className="max-w-[16ch] text-[clamp(26px,3.3vw,42px)] font-bold leading-[1.08] tracking-[-0.03em]">
+            VMart, the one-stop store for labs
           </h1>
-          <p className="mt-3 max-w-[46ch] text-[14.5px] leading-relaxed text-white/80 sm:text-[15px]">
-            Procure diagnostic reagents, equipment, and consumables — and seamlessly route specialized tests to accredited Outlab partners with GST-ready billing.
+          <p className="mt-3 max-w-[44ch] text-[14.5px] leading-relaxed text-white/80 sm:text-[15px]">
+            Order every material your lab needs, and send the tests you do not run to an accredited outlab.
           </p>
 
-          <div className="mt-6 hidden gap-3 sm:grid sm:grid-cols-3 lg:grid-cols-3">
-            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-sm">
-              <Package className="h-5 w-5 text-[#f5b718]" />
-              <b className="mt-2 block text-[13.5px] font-semibold">Lab Materials</b>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-white/75">
-                Tubes, kits, reagents, QC & analysers in one catalog.
-              </p>
-            </div>
-            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-sm">
-              <FlaskConical className="h-5 w-5 text-[#f5b718]" />
-              <b className="mt-2 block text-[13.5px] font-semibold">Outlab Routing</b>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-white/75">
-                Sample tracking & expiring signed report downloads.
-              </p>
-            </div>
-            <div className="rounded-xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-sm">
-              <ReceiptText className="h-5 w-5 text-[#f5b718]" />
-              <b className="mt-2 block text-[13.5px] font-semibold">GST & Credit</b>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-white/75">
-                Automated CGST/SGST/IGST PDF invoices & credit limits.
-              </p>
-            </div>
+          {/* Iconic 10-tube diagnostic rack inside a sleek glassmorphic showcase */}
+          <div className="mt-6 hidden rounded-2xl border border-white/15 bg-white/[0.07] px-4 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md sm:block">
+            <TubeRack decorative />
           </div>
-        </div>
-
-        <div className="relative z-10 hidden flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/15 pt-4 text-xs text-white/75 sm:flex">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#f5b718]" />
-            Role-isolated API
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5 text-[#f5b718]" />
-            Encrypted PostgreSQL
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Smartphone className="h-3.5 w-3.5 text-[#f5b718]" />
-            SMS OTP Secured
-          </span>
         </div>
       </section>
 

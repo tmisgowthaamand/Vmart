@@ -155,26 +155,31 @@ textarea:focus {
   background-size: 24px 24px;
 }
 
-/* Blood tube rack styling */
+/* Blood tube rack styling — premium glossy 3D finish */
 .tube-icon {
   display: block;
   width: 28px;
-  height: 76px;
-  border-radius: 5px 5px 14px 14px;
-  background: linear-gradient(90deg, rgba(255,255,255,0.6), rgba(255,255,255,0.2) 30%, rgba(255,255,255,0.12) 75%, rgba(255,255,255,0.45)),
-    color-mix(in srgb, var(--main) 25%, rgba(148,163,184,0.25));
+  height: 78px;
+  border-radius: 5px 5px 15px 15px;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0.18) 26%, rgba(255,255,255,0.08) 70%, rgba(255,255,255,0.42) 100%),
+    rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   position: relative;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.18);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+  box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.35), inset 0 -2px 6px rgba(0, 0, 0, 0.12);
 }
 
 .tube-icon::before {
   content: "";
   position: absolute;
-  inset: -3px -4px auto;
+  inset: -4px -5px auto;
   height: 22px;
-  border-radius: 5px;
-  background: linear-gradient(90deg, rgba(255,255,255,0.38), rgba(255,255,255,0) 35%, rgba(0,0,0,0.22)) var(--tube-c, #a987e0);
+  border-radius: 5px 5px 3px 3px;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 38%, rgba(0,0,0,0.28) 100%),
+    var(--tube-c, #a987e0);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .tube-icon::after {
@@ -183,10 +188,13 @@ textarea:focus {
   inset: auto 3px 3px;
   height: 36px;
   border-radius: 2px 2px 11px 11px;
-  background: var(--tube-c, #a987e0);
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 40%, rgba(0,0,0,0.18) 100%),
+    var(--tube-c, #a987e0);
 }
 
-.tube-btn:hover .tube-icon {
-  transform: translateY(-4px);
-  box-shadow: 0 10px 18px -6px rgba(76, 42, 133, 0.32);
+.tube-btn:hover .tube-icon,
+.tube-card-deco:hover .tube-icon {
+  transform: translateY(-6px);
+  box-shadow: 0 14px 24px -8px rgba(15, 23, 42, 0.45);
 }

@@ -97,9 +97,9 @@ export function TubeRack({
 }) {
   return (
     <div
-      className={`gap-x-1.5 gap-y-4 ${
+      className={`gap-x-2 gap-y-4 ${
         decorative
-          ? "grid grid-cols-5 mt-auto"
+          ? "grid grid-cols-5"
           : "no-scrollbar flex overflow-x-auto pb-2 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(88px,1fr))] sm:overflow-visible sm:pb-0"
       }`}
     >
@@ -109,11 +109,11 @@ export function TubeRack({
           return (
             <div
               key={c.id}
-              className="flex flex-col items-center gap-2 px-0.5 py-1 text-center text-xs leading-tight"
+              className="tube-card-deco flex flex-col items-center gap-2.5 px-1 py-1.5 text-center text-[11.5px] font-medium leading-tight text-white/90"
               style={{ ["--tube-c" as string]: c.color }}
             >
               <i className="tube-icon" />
-              <span>{c.name}</span>
+              <span className="max-w-[92px]">{c.name}</span>
             </div>
           );
         }
