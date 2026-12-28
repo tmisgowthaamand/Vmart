@@ -133,7 +133,7 @@ export function LoginView() {
         <div className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-[#f5b718]/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-[#8b5cf6]/30 blur-3xl" />
 
-        <div className="relative z-10 flex items-center justify-between gap-4">
+        <div className="vmart-intro relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BrandLogo className="shadow-lg border-white/20" />
             <div className="border-l border-white/25 pl-3">
@@ -149,9 +149,12 @@ export function LoginView() {
           </span>
         </div>
 
-        <div className="relative z-10 my-5 lg:my-0">
-          <h1 className="max-w-[16ch] text-[clamp(26px,3.3vw,42px)] font-bold leading-[1.08] tracking-[-0.03em]">
-            VMart, the one-stop store for labs
+        <div
+          style={{ animationDelay: "90ms" }}
+          className="vmart-intro relative z-10 my-5 lg:my-0"
+        >
+          <h1 className="max-w-[16ch] font-[var(--font-display)] text-[clamp(28px,3.6vw,46px)] font-bold uppercase leading-[1.06] tracking-[-0.03em]">
+            VMart, the <span className="vmart-highlight">one-stop</span> store for labs
           </h1>
           <p className="mt-3 max-w-[44ch] text-[14.5px] leading-relaxed text-white/80 sm:text-[15px]">
             Order every material your lab needs, and send the tests you do not run to an accredited outlab.
@@ -168,7 +171,8 @@ export function LoginView() {
       <section className="flex min-w-0 flex-col items-center justify-center bg-[var(--canvas)] px-3 py-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:px-8 lg:px-10 lg:py-8">
         <form
           onSubmit={handleLogin}
-          className="w-full min-w-0 max-w-[440px] overflow-hidden rounded-2xl border border-[var(--line)] bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_16px_40px_-20px_rgba(15,23,42,0.14)] sm:p-7"
+          style={{ animationDelay: "120ms" }}
+          className="vmart-intro w-full min-w-0 max-w-[440px] overflow-hidden rounded-2xl border border-[var(--line)] bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_16px_40px_-20px_rgba(15,23,42,0.14)] sm:p-7"
         >
           <div className="mb-4">
             <h2 className="text-[22px] font-bold tracking-tight text-[var(--ink)] sm:text-[24px]">

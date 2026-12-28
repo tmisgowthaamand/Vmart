@@ -1,24 +1,34 @@
 @import "tailwindcss";
 
 :root {
-  --main: #4c2a85;
-  --main-dark: #2c1553;
+  /* Screenshot-4 Inspired Architectural Light Palette */
+  --main: #190830;         /* Deep midnight plum (primary ink & active buttons) */
+  --main-brand: #4c2a85;   /* AVM Royal violet */
+  --main-dark: #120523;
+  --lavender: #e5c6fd;     /* Signature highlight block */
+  --lavender-soft: #f3eafb;
   --sun: #f5b718;
-  --onsun: #1b1230;
-  --bg: #f5f7fb;
+  --onsun: #190830;
+
+  --bg: #f4f3f6;           /* Crisp warm-stone light canvas */
   --surface: #ffffff;
-  --canvas: #f5f7fb;
-  --ink: #0f172a;
-  --soft: #64748b;
-  --line: #e2e8f0;
-  --tint: #f3effb;
+  --canvas: #f4f3f6;
+  --ink: #190830;
+  --soft: #5f5b70;
+  --line: #e2deeb;
+  --line-strong: #cfc8de;
+  --tint: #f1eaf9;
   --link: #4c2a85;
   --bad: #c0262d;
 
-  /* Modern B2B healthcare SaaS sans-serif typography */
-  --font-display: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif;
+  /* Extracted UX Pilot Font Pattern (Space Grotesk display + Inter body) */
+  --font-display: var(--font-space-grotesk), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-card: 0 1px 2px rgba(25, 8, 48, 0.04), 0 6px 18px -12px rgba(25, 8, 48, 0.08);
+  --shadow-card-hover: 0 12px 28px -12px rgba(25, 8, 48, 0.16);
 }
 
 * {
@@ -37,18 +47,21 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 h1 {
   font-family: var(--font-display);
-  letter-spacing: -0.028em;
+  letter-spacing: -0.03em;
   font-weight: 700;
+  line-height: 1.15;
 }
 
 h2 {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
   font-weight: 700;
+  line-height: 1.24;
 }
 
 h3,
@@ -66,7 +79,7 @@ small {
 }
 
 p {
-  line-height: 1.58;
+  line-height: 1.56;
 }
 
 input:focus,
@@ -74,11 +87,20 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--main);
-  box-shadow: 0 0 0 3px rgba(76, 42, 133, 0.14);
+  box-shadow: 0 0 0 3px rgba(25, 8, 48, 0.1);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Signature highlight block behind key headline phrase (Screenshot 4 style) */
+.vmart-highlight {
+  display: inline-block;
+  background: var(--lavender);
+  color: var(--ink);
+  padding: 0.02em 0.34em;
+  border-radius: 6px;
 }
 
 /* Smooth touch scroll & hidden scrollbar for mobile/tablet pill nav */
@@ -100,13 +122,269 @@ textarea:focus {
   }
 }
 
+/* =========================================================
+   Smooth Slide & Loading Animations (GPU Compositor-Only)
+   ========================================================= */
+@keyframes vmartShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.vmart-shimmer {
+  background: linear-gradient(90deg, #f0eef5 25%, #e5e0f0 50%, #f0eef5 75%);
+  background-size: 200% 100%;
+  animation: vmartShimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes vmartSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmartSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmartModalIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.vmart-slide-card {
+  animation: vmartSlideUp 340ms var(--ease-out) both;
+}
+
+@keyframes vmartIntroSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmartHighlightPop {
+  from {
+    opacity: 0;
+    transform: scaleX(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.vmart-intro {
+  animation: vmartIntroSlide 420ms var(--ease-out) both;
+}
+
+.vmart-highlight {
+  animation: vmartHighlightPop 320ms var(--ease-out) 140ms both;
+  transform-origin: left center;
+}
+
+/* Smooth infinite slow-motion category marquee (GPU compositor-only, 60fps) */
+@keyframes vmartMarquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.vmart-marquee-viewport {
+  position: relative;
+  overflow: hidden;
+  padding: 6px 0 10px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 3%,
+    black 97%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 3%,
+    black 97%,
+    transparent 100%
+  );
+}
+
+.vmart-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 12px;
+  animation: vmartMarquee 38s linear infinite;
+  will-change: transform;
+}
+
+.vmart-marquee-viewport:hover .vmart-marquee-track,
+.vmart-marquee-viewport:focus-within .vmart-marquee-track,
+.vmart-marquee-viewport:active .vmart-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vmart-marquee-track {
+    animation: none;
+    flex-wrap: wrap;
+    width: auto;
+  }
+}
+
+.vmart-cat-tile {
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+@media (hover: hover) {
+  .vmart-cat-tile:hover {
+    transform: translate3d(0, -4px, 0);
+    box-shadow: 0 10px 22px -12px rgba(25, 8, 48, 0.18);
+  }
+  .vmart-cat-tile:hover .vmart-cat-icon {
+    transform: scale(1.1);
+  }
+}
+
+.vmart-cat-icon {
+  transition: transform 200ms var(--ease-out);
+}
+
+.vmart-mat-card {
+  transition:
+    transform 200ms var(--ease-out),
+    border-color 180ms ease,
+    box-shadow 200ms ease;
+}
+
+@media (hover: hover) {
+  .vmart-mat-card:hover {
+    transform: translate3d(0, -4px, 0);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+.vmart-fade-up {
+  animation: vmartSlideUp 260ms var(--ease-out) both;
+}
+
+.vmart-slide-in {
+  animation: vmartSlideIn 280ms var(--ease-out) both;
+}
+
+.vmart-modal-panel {
+  animation: vmartModalIn 240ms var(--ease-out) both;
+}
+
+.vmart-btn-tap {
+  transition:
+    transform 110ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.vmart-btn-tap:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* KPI Dashboard Card with sliding accent underline on hover */
+.vmart-kpi {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 200ms var(--ease-out),
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.vmart-kpi::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--kpi-color, var(--main-brand));
+  transform: scaleX(0.28);
+  transform-origin: left center;
+  transition: transform 280ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .vmart-kpi:hover {
+    transform: translate3d(0, -3px, 0);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+  .vmart-kpi:hover::after {
+    transform: scaleX(1);
+  }
+}
+
+.vmart-header-scrolled {
+  box-shadow: 0 6px 20px -10px rgba(25, 8, 48, 0.14);
+  border-bottom-color: var(--line-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* =========================================================
+   Enterprise Light-Theme Tables (Touch-Friendly & Crisp)
+   ========================================================= */
 .vmart-table-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-radius: 14px;
+  border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 6px 16px -8px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .vmart-table {
@@ -118,24 +396,25 @@ textarea:focus {
 }
 
 .vmart-table thead tr {
-  background: #f8fafc;
+  background: #faf9fc;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
 
 .vmart-table th {
-  padding: 11px 14px;
+  padding: 12px 15px;
+  font-family: var(--font-display);
   font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #475569;
+  letter-spacing: 0.06em;
+  color: var(--soft);
   white-space: nowrap;
 }
 
 .vmart-table tbody tr {
-  border-bottom: 1px solid #f1f5f9;
-  transition: background-color 0.14s ease;
+  border-bottom: 1px solid #f0edf6;
+  transition: background-color 140ms ease;
 }
 
 .vmart-table tbody tr:last-child {
@@ -143,11 +422,11 @@ textarea:focus {
 }
 
 .vmart-table tbody tr:hover {
-  background: #f8fafc;
+  background: #f9f7fc;
 }
 
 .vmart-table td {
-  padding: 12px 14px;
+  padding: 13px 15px;
   vertical-align: middle;
   min-width: 120px;
   line-height: 1.45;
@@ -164,16 +443,15 @@ textarea:focus {
   min-width: 130px;
 }
 
-/* Subtle horizontal scrollbar cue on touch devices */
 .vmart-table-wrap::-webkit-scrollbar {
   height: 6px;
 }
 .vmart-table-wrap::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 0 0 14px 14px;
+  background: #f4f3f6;
+  border-radius: 0 0 16px 16px;
 }
 .vmart-table-wrap::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #cbc4da;
   border-radius: 999px;
 }
 
@@ -182,11 +460,11 @@ textarea:focus {
     font-size: 0.875rem;
   }
   .vmart-table th {
-    padding: 12px 16px;
+    padding: 13px 16px;
     font-size: 0.72rem;
   }
   .vmart-table td {
-    padding: 13px 16px;
+    padding: 14px 16px;
   }
 }
 
@@ -196,7 +474,7 @@ textarea:focus {
   background-size: 24px 24px;
 }
 
-/* Blood tube rack styling — premium glossy 3D finish */
+/* Blood tube rack styling — crisp 3D finish */
 .tube-icon {
   display: block;
   width: 28px;
@@ -207,7 +485,7 @@ textarea:focus {
     rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.22);
   position: relative;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+  transition: transform 0.22s var(--ease-out), box-shadow 0.22s ease;
   box-shadow: 0 8px 18px -6px rgba(15, 23, 42, 0.35), inset 0 -2px 6px rgba(0, 0, 0, 0.12);
 }
 

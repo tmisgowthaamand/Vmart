@@ -253,11 +253,16 @@ export function AdminPortal() {
   };
 
   return (
-    <section className="mx-auto max-w-[1320px] px-3 py-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+    <section
+      key={activeTab}
+      className="vmart-fade-up mx-auto max-w-[1320px] px-3 py-5 pb-[max(28px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8"
+    >
       {/* OVERVIEW */}
       {activeTab === "overview" && (
         <div>
-          <h1 className="mb-4 text-[22px] font-bold tracking-[-0.02em] text-[var(--ink)] sm:mb-5 sm:text-[28px]">Overview</h1>
+          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:mb-5 sm:text-[30px]">
+            Admin <span className="vmart-highlight">Overview</span>
+          </h1>
           <KpiRow
             items={[
               {
@@ -459,7 +464,12 @@ export function AdminPortal() {
                   .map((m) => (
                     <tr key={m.id} className="border-b border-[var(--line)]">
                       <td className="py-2.5 pr-3">
-                        <MaterialThumb categoryId={m.c} photos={pics[m.id]} />
+                        <MaterialThumb
+                          materialId={m.id}
+                          categoryId={m.c}
+                          photos={pics[m.id]}
+                          label={m.n}
+                        />
                       </td>
                       <td className="py-2.5 pr-3">
                         <b>{m.n}</b>

@@ -154,12 +154,17 @@ export function OutlabPortal() {
   };
 
   return (
-    <section className="mx-auto max-w-[1320px] px-3 py-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+    <section
+      key={activeTab}
+      className="vmart-fade-up mx-auto max-w-[1320px] px-3 py-5 pb-[max(28px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8"
+    >
       {/* SAMPLES QUEUE */}
       {activeTab === "samples" && (
         <div>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Test/service orders</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Test/service <span className="vmart-highlight">orders</span>
+            </h1>
             <button
               type="button"
               onClick={handleDownloadOrderList}

@@ -126,12 +126,17 @@ export function LabPortal() {
   const myOrders = orders.filter((o) => o.lab === currentLab.id);
 
   return (
-    <section className="mx-auto max-w-[1320px] px-3 py-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+    <section
+      key={activeTab}
+      className="vmart-fade-up mx-auto max-w-[1320px] px-3 py-5 pb-[max(28px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8"
+    >
       {/* SHOP MATERIALS */}
       {activeTab === "shop" && (
         <div>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Order materials</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Order <span className="vmart-highlight">materials</span>
+            </h1>
             <button
               type="button"
               onClick={() => setActiveTab("cart")}
@@ -189,17 +194,24 @@ export function LabPortal() {
                     No materials match. Try another word.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4">
-                    {list.map((m) => {
+                  <div
+                    key={catFilter || "all"}
+                    className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4"
+                  >
+                    {list.map((m, idx) => {
                       const cat = getCategory(m.c);
                       const inCart = cart[m.id] || 0;
                       return (
                         <article
                           key={m.id}
-                          style={{ borderTopColor: cat.color }}
-                          className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-[var(--line)] border-t-[6px] bg-white p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] transition hover:-translate-y-0.5 hover:shadow-md sm:border-t-[8px] sm:p-3.5"
+                          style={{
+                            borderTopColor: cat.color,
+                            animationDelay: `${Math.min(idx, 10) * 35}ms`,
+                          }}
+                          className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-2.5 shadow-[var(--shadow-card)] sm:border-t-[5px] sm:p-3.5"
                         >
                           <MaterialThumb
+                            materialId={m.id}
                             categoryId={m.c}
                             photos={pics[m.id]}
                             size="l"
@@ -313,7 +325,12 @@ export function LabPortal() {
                         key={i.id}
                         className="flex flex-wrap items-center gap-3 py-3"
                       >
-                        <MaterialThumb categoryId={m.c} photos={pics[i.id]} />
+                        <MaterialThumb
+                          materialId={i.id}
+                          categoryId={m.c}
+                          photos={pics[i.id]}
+                          label={i.n}
+                        />
                         <div className="min-w-[200px] flex-1">
                           <h3 className="font-bold">{i.n}</h3>
                           <span className="text-sm text-[var(--soft)]">
@@ -507,8 +524,10 @@ export function LabPortal() {
                           return (
                             <div key={i.id} className="flex items-center gap-2">
                               <MaterialThumb
+                                materialId={i.id}
                                 categoryId={m?.c || "blood"}
                                 photos={pics[i.id]}
+                                label={i.n}
                               />
                               <span className="text-sm text-[var(--soft)]">
                                 {i.q} × {i.n}
@@ -1184,6 +1203,7 @@ export function LabPortal() {
         {photoModal && (
           <div>
             <MaterialThumb
+              materialId={photoModal.mat.id}
               categoryId={photoModal.mat.c}
               photos={
                 pics[photoModal.mat.id]?.[photoModal.index]
@@ -1191,6 +1211,7 @@ export function LabPortal() {
                   : undefined
               }
               size="xl"
+              label={photoModal.mat.n}
             />
             {(pics[photoModal.mat.id]?.length || 0) > 1 && (
               <div className="my-3 flex flex-wrap gap-2">
