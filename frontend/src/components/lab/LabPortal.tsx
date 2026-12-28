@@ -217,8 +217,7 @@ export function LabPortal() {
                     categoryId={m.c}
                     photos={pics[m.id]}
                     size="l"
-                    onClick={() => setPhotoModal({ mat: m, index: 0 })}
-                    label={`View photos of ${m.n}`}
+                    label={m.n}
                   />
                   <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
                     {m.n}
@@ -776,7 +775,9 @@ export function LabPortal() {
       {activeTab === "material-orders" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Material orders</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Material <span className="vmart-highlight">orders</span>
+            </h1>
             <button
               type="button"
               onClick={() => setActiveTab("shop")}
@@ -785,6 +786,39 @@ export function LabPortal() {
               Order materials
             </button>
           </div>
+          {(() => {
+            const myMat = myOrders.filter((o) => o.k === "m");
+            return (
+              <KpiRow
+                items={[
+                  {
+                    label: "Total orders",
+                    value: myMat.length,
+                    active: moSt === "",
+                    onClick: () => setMoSt(""),
+                  },
+                  {
+                    label: "Placed",
+                    value: myMat.filter((o) => o.s === 0).length,
+                    active: moSt === "0",
+                    onClick: () => setMoSt((v) => (v === "0" ? "" : "0")),
+                  },
+                  {
+                    label: "Dispatched",
+                    value: myMat.filter((o) => o.s === 3).length,
+                    active: moSt === "3",
+                    onClick: () => setMoSt((v) => (v === "3" ? "" : "3")),
+                  },
+                  {
+                    label: "Delivered",
+                    value: myMat.filter((o) => o.s === 4).length,
+                    active: moSt === "4",
+                    onClick: () => setMoSt((v) => (v === "4" ? "" : "4")),
+                  },
+                ]}
+              />
+            );
+          })()}
 
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
@@ -1204,7 +1238,9 @@ export function LabPortal() {
       {activeTab === "test-orders" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Test/service orders</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Test/service <span className="vmart-highlight">orders</span>
+            </h1>
             <button
               type="button"
               onClick={() => setActiveTab("tests")}
@@ -1213,6 +1249,42 @@ export function LabPortal() {
               Order tests/services
             </button>
           </div>
+          {(() => {
+            const mySamples = myOrders
+              .filter((o) => o.k === "t")
+              .flatMap((o) => o.sm);
+            return (
+              <KpiRow
+                items={[
+                  {
+                    label: "Total samples",
+                    value: mySamples.length,
+                    active: toSt === "",
+                    onClick: () => setToSt(""),
+                  },
+                  {
+                    label: "Ordered",
+                    value: mySamples.filter((s) => s.s === 0).length,
+                    active: toSt === "0",
+                    onClick: () => setToSt((v) => (v === "0" ? "" : "0")),
+                  },
+                  {
+                    label: "In progress",
+                    value: mySamples.filter((s) => s.s >= 1 && s.s < 4).length,
+                    active: toSt === "in-progress",
+                    onClick: () =>
+                      setToSt((v) => (v === "in-progress" ? "" : "in-progress")),
+                  },
+                  {
+                    label: "Reports ready",
+                    value: mySamples.filter((s) => s.s === 4).length,
+                    active: toSt === "4",
+                    onClick: () => setToSt((v) => (v === "4" ? "" : "4")),
+                  },
+                ]}
+              />
+            );
+          })()}
 
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
@@ -1233,6 +1305,7 @@ export function LabPortal() {
                 className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
               >
                 <option value="">All statuses</option>
+                <option value="in-progress">In progress</option>
                 {SAMPLE_STATUSES.map((s, idx) => (
                   <option key={s} value={String(idx)}>
                     {s}
@@ -1248,7 +1321,10 @@ export function LabPortal() {
               .filter((o): o is Extract<Order, { k: "t" }> => o.k === "t")
               .filter(
                 (o) =>
-                  (!toSt || o.sm.some((s) => String(s.s) === toSt)) &&
+                  (!toSt ||
+          (toSt === "in-progress"
+            ? o.sm.some((s) => s.s >= 1 && s.s < 4)
+            : o.sm.some((s) => String(s.s) === toSt))) &&
                   matchesQuery(
                     o.id +
                       o.pat.n +

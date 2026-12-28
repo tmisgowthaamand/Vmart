@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { CATEGORIES, CATEGORY_ICONS, getCategory } from "@/lib/constants";
 import { resolveMaterialPhoto } from "@/lib/materialPhotos";
 import { useVMart } from "@/lib/store";
 import {
   Activity,
+  ArrowLeft,
   ArrowUpRight,
   Beaker,
   ClipboardCheck,
@@ -74,9 +76,53 @@ export function MaterialThumb({
   label?: string;
 }) {
   const cat = getCategory(categoryId);
-  const src =
-    (photos && photos[0]) || resolveMaterialPhoto(materialId, label || "");
+  const allSrcs =
+    photos && photos.length > 0
+      ? photos
+      : resolveMaterialPhoto(materialId, label || "")
+      ? [resolveMaterialPhoto(materialId, label || "")!]
+      : [];
+  const src = allSrcs[0];
   const [loaded, setLoaded] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIdx, setViewerIdx] = useState(0);
+
+  // Close ONLY the photo viewer on Android/browser Back button or Escape key
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.history.pushState({ vmartPhotoViewer: true }, "");
+    let closedByPop = false;
+
+    const onPopState = () => {
+      closedByPop = true;
+      setViewerOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setViewerOpen(false);
+        if (window.history.state?.vmartPhotoViewer) window.history.back();
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("keydown", onKey);
+      if (!closedByPop && window.history.state?.vmartPhotoViewer) {
+        // Keep history clean if closed programmatically
+      }
+    };
+  }, [viewerOpen]);
+
+  const closeViewer = () => {
+    setViewerOpen(false);
+    if (typeof window !== "undefined" && window.history.state?.vmartPhotoViewer) {
+      window.history.back();
+    }
+  };
 
   const sizeClass =
     size === "l"
@@ -85,54 +131,139 @@ export function MaterialThumb({
       ? "w-full h-[min(46vh,340px)]"
       : "w-[56px] h-[56px] sm:w-[60px] sm:h-[60px] shrink-0";
 
+  const handleThumbClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onClick) {
+      onClick();
+      return;
+    }
+    if (allSrcs.length > 0 && size !== "xl") {
+      setViewerIdx(0);
+      setViewerOpen(true);
+    }
+  };
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label || "View material photo"}
-      style={{ color: cat.color }}
-      className={`group relative grid place-items-center overflow-hidden rounded-xl border border-[var(--line)] bg-white p-1 transition duration-150 hover:border-[var(--ink)]/35 cursor-pointer ${sizeClass}`}
-    >
-      {src ? (
-        <>
-          {!loaded && (
-            <span
-              className="vmart-shimmer absolute inset-0 rounded-xl"
-              aria-hidden="true"
+    <>
+      <button
+        type="button"
+        onClick={handleThumbClick}
+        aria-label={label ? `View photo of ${label}` : "View material photo"}
+        style={{ color: cat.color }}
+        className={`group relative grid place-items-center overflow-hidden rounded-xl border border-[var(--line)] bg-white p-1 transition duration-150 hover:border-[var(--ink)]/35 cursor-pointer ${sizeClass}`}
+      >
+        {src ? (
+          <>
+            {!loaded && (
+              <span
+                className="vmart-shimmer absolute inset-0 rounded-xl"
+                aria-hidden="true"
+              />
+            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt={label || "Material"}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setLoaded(true)}
+              className={`absolute inset-0 h-full w-full object-contain p-1 transition-all duration-300 ease-out group-hover:scale-[1.05] ${
+                loaded ? "opacity-100" : "opacity-0"
+              }`}
             />
-          )}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={label || "Material"}
-            loading="lazy"
-            decoding="async"
-            onLoad={() => setLoaded(true)}
-            className={`absolute inset-0 h-full w-full object-contain p-1 transition-all duration-300 ease-out group-hover:scale-[1.05] ${
-              loaded ? "opacity-100" : "opacity-0"
-            }`}
-          />
-        </>
-      ) : (
-        <svg
-          viewBox="0 0 64 64"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={3}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          className="h-[62%] w-[56%]"
-          aria-hidden="true"
-        >
-          <path d={CATEGORY_ICONS[categoryId] || CATEGORY_ICONS.blood} />
-        </svg>
-      )}
-      {size === "l" && photos && photos.length > 1 && (
-        <span className="absolute bottom-1.5 right-1.5 rounded-full border border-[var(--line)] bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] shadow-xs">
-          {photos.length} photos
-        </span>
-      )}
-    </button>
+          </>
+        ) : (
+          <svg
+            viewBox="0 0 64 64"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={3}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            className="h-[62%] w-[56%]"
+            aria-hidden="true"
+          >
+            <path d={CATEGORY_ICONS[categoryId] || CATEGORY_ICONS.blood} />
+          </svg>
+        )}
+        {size === "l" && photos && photos.length > 1 && (
+          <span className="absolute bottom-1.5 right-1.5 rounded-full border border-[var(--line)] bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] shadow-xs">
+            {photos.length} photos
+          </span>
+        )}
+      </button>
+
+      {viewerOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={label || "Material photo"}
+            className="fixed inset-0 z-[70] flex flex-col bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+          >
+            {/* Top Bar with strict Back button */}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-white px-3 py-3 sm:px-6">
+              <button
+                type="button"
+                onClick={closeViewer}
+                className="vmart-btn-tap inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--line-strong)] bg-white px-3 text-sm font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back</span>
+              </button>
+              <b className="min-w-0 truncate text-center font-[var(--font-display)] text-sm font-bold text-[var(--ink)] sm:text-base">
+                {label || "Material photo"}
+              </b>
+              <button
+                type="button"
+                onClick={closeViewer}
+                aria-label="Close photo viewer"
+                className="vmart-btn-tap grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[var(--line)] text-[var(--soft)] hover:bg-[var(--lavender-soft)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Full-screen Crisp Image Stage */}
+            <div
+              className="flex min-h-0 flex-1 items-center justify-center bg-[var(--bg)] p-4 sm:p-8"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) closeViewer();
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={allSrcs[viewerIdx] || src}
+                alt={label || "Material photo"}
+                className="max-h-full max-w-full rounded-2xl border border-[var(--line)] bg-white object-contain p-3 shadow-lg"
+              />
+            </div>
+
+            {/* Thumbnail Strip if multiple photos */}
+            {allSrcs.length > 1 && (
+              <div className="flex shrink-0 items-center justify-center gap-2 border-t border-[var(--line)] bg-white px-4 py-3 overflow-x-auto">
+                {allSrcs.map((u, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setViewerIdx(i)}
+                    className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-white p-0.5 cursor-pointer ${
+                      i === viewerIdx
+                        ? "border-[var(--ink)]"
+                        : "border-[var(--line)] opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={u} alt="" className="h-full w-full object-contain" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
   );
 }
 
@@ -293,21 +424,20 @@ function getKpiMeta(label: string, idx: number) {
 export function KpiRow({
   items,
 }: {
-  items: { value: string | number; label: string }[];
+  items: {
+    value: string | number;
+    label: string;
+    onClick?: () => void;
+    active?: boolean;
+  }[];
 }) {
   return (
     <div className="mb-6 grid grid-cols-2 gap-3 sm:mb-7 sm:gap-4 lg:grid-cols-4">
       {items.map((k, idx) => {
         const meta = getKpiMeta(k.label, idx);
-        return (
-          <div
-            key={idx}
-            style={{
-              ["--kpi-color" as string]: meta.color,
-              animationDelay: `${idx * 65}ms`,
-            }}
-            className="vmart-kpi vmart-slide-card flex min-w-0 flex-col justify-between px-3.5 py-3.5 sm:px-5 sm:py-4"
-          >
+        const isClickable = Boolean(k.onClick);
+        const content = (
+          <>
             {/* Subtle corner ambient glow */}
             <span
               aria-hidden="true"
@@ -332,10 +462,47 @@ export function KpiRow({
               </b>
               <ArrowUpRight
                 style={{ color: meta.color }}
-                className="hidden h-4 w-4 shrink-0 opacity-60 sm:block"
+                className={`hidden h-4 w-4 shrink-0 sm:block ${
+                  k.active ? "opacity-100" : "opacity-60"
+                }`}
                 aria-hidden="true"
               />
             </div>
+          </>
+        );
+        const cls = `vmart-kpi vmart-slide-card flex min-w-0 flex-col justify-between px-3.5 py-3.5 text-left sm:px-5 sm:py-4 ${
+          isClickable ? "cursor-pointer" : ""
+        } ${
+          k.active
+            ? "ring-2 ring-[var(--ink)] border-[var(--ink)] bg-[var(--lavender-soft)]/50"
+            : ""
+        }`;
+        if (isClickable) {
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={k.onClick}
+              style={{
+                ["--kpi-color" as string]: meta.color,
+                animationDelay: `${idx * 65}ms`,
+              }}
+              className={cls}
+            >
+              {content}
+            </button>
+          );
+        }
+        return (
+          <div
+            key={idx}
+            style={{
+              ["--kpi-color" as string]: meta.color,
+              animationDelay: `${idx * 65}ms`,
+            }}
+            className={cls}
+          >
+            {content}
           </div>
         );
       })}
@@ -355,18 +522,24 @@ export function Modal({
   children: React.ReactNode;
 }) {
   useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && open) onClose();
+      if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#190830]/45 p-0 backdrop-blur-[3px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-[#190830]/22 p-0 backdrop-blur-[1px] sm:items-center sm:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -375,10 +548,10 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="vmart-modal-panel max-h-[92dvh] w-full max-w-[640px] overflow-y-auto rounded-t-2xl border border-[var(--line-strong)] bg-white p-5 pb-[max(20px,env(safe-area-inset-bottom))] text-[var(--ink)] shadow-2xl sm:rounded-2xl sm:p-6"
+        className="vmart-modal-panel flex max-h-[88dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-t-2xl border border-[var(--line-strong)] bg-white text-[var(--ink)] shadow-2xl sm:rounded-2xl"
       >
-        <div className="mb-4 flex items-center justify-between gap-4 border-b border-[var(--line)] pb-3">
-          <h2 className="font-[var(--font-display)] text-xl font-bold tracking-[-0.025em]">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--line)] bg-white px-5 py-3.5 sm:px-6 sm:py-4">
+          <h2 className="font-[var(--font-display)] text-lg font-bold tracking-[-0.025em] sm:text-xl">
             {title}
           </h2>
           <button
@@ -390,9 +563,12 @@ export function Modal({
             <X className="h-5 w-5" />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 pb-[max(20px,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

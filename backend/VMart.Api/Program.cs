@@ -43,6 +43,15 @@ builder.Services.AddRateLimiter(opts =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+    opts.AddPolicy("accounts", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 // Services

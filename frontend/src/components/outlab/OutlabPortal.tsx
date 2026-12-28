@@ -404,7 +404,9 @@ export function OutlabPortal() {
       {activeTab === "my-tests" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">My tests/services</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              My tests/<span className="vmart-highlight">services</span>
+            </h1>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -449,6 +451,29 @@ export function OutlabPortal() {
               </button>
             </div>
           </div>
+
+          {(() => {
+            const outlabTests = tests.filter((t) => t.ol === currentOutlab.id);
+            return (
+              <KpiRow
+                items={[
+                  { label: "Total tests", value: outlabTests.length },
+                  {
+                    label: "Approved & live",
+                    value: outlabTests.filter((t) => t.on && t.p !== null).length,
+                  },
+                  {
+                    label: "Waiting price",
+                    value: outlabTests.filter((t) => t.p === null).length,
+                  },
+                  {
+                    label: "Hidden",
+                    value: outlabTests.filter((t) => !t.on).length,
+                  },
+                ]}
+              />
+            );
+          })()}
 
           <div className="mb-4 max-w-[360px]">
             <label className="grid gap-1 text-sm font-semibold">

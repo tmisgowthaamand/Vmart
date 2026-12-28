@@ -41,6 +41,7 @@ public class AuthController : ControllerBase
 
     /// <summary>Return active login account choices (userCode + displayName only, no secrets) in Development or when AUTH_ENABLE_ACCOUNT_SELECTOR=true.</summary>
     [AllowAnonymous]
+    [EnableRateLimiting("accounts")]
     [HttpGet("accounts")]
     public async Task<IActionResult> GetAccounts([FromQuery] string role)
     {

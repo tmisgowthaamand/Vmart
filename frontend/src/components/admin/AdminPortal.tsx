@@ -87,6 +87,9 @@ export function AdminPortal() {
   // Filters
   const [matQ, setMatQ] = useState("");
   const [matCat, setMatCat] = useState("");
+  const [matStock, setMatStock] = useState<"all" | "in" | "low" | "out">("all");
+  const [matGst, setMatGst] = useState<string>("all");
+  const [matView, setMatView] = useState<"table" | "grid">("table");
   const [labQ, setLabQ] = useState("");
   const [labSrc, setLabSrc] = useState("");
   const [testQ, setTestQ] = useState("");
@@ -268,10 +271,18 @@ export function AdminPortal() {
               {
                 value: orders.filter((o) => o.k === "m" && o.s === 0).length,
                 label: "Material orders to approve",
+                onClick: () => {
+                  setMoSt("0");
+                  setActiveTab("all-material-orders");
+                },
               },
               {
                 value: allSamples.filter((z) => z.sample.s >= 0 && z.sample.s < 4).length,
                 label: "Samples in progress",
+                onClick: () => {
+                  setToSt("in-progress");
+                  setActiveTab("all-test-orders");
+                },
               },
               {
                 value: inr(
@@ -280,6 +291,7 @@ export function AdminPortal() {
                     .reduce((a, o) => a + getOrderTotals(o).total, 0)
                 ),
                 label: "Due from labs",
+                onClick: () => setActiveTab("labs"),
               },
               {
                 value: inr(
@@ -288,6 +300,7 @@ export function AdminPortal() {
                     .reduce((a, z) => a + z.sample.c, 0)
                 ),
                 label: "Payable to outlabs",
+                onClick: () => setActiveTab("outlabs"),
               },
             ]}
           />
@@ -376,159 +389,413 @@ export function AdminPortal() {
       )}
 
       {/* MATERIALS */}
-      {activeTab === "materials" && (
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Materials</h1>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  downloadBlob(
-                    "materials-template.csv",
-                    buildCsvBlob([
-                      ["Material name", "Category", "Pack size", "HSN", "GST %", "Price without GST", "Stock"],
-                      ["Sample item", "Blood collection", "100 tubes", "3926", 5, 480, 50],
-                    ])
-                  )
-                }
-                className="min-h-[42px] rounded-lg border border-[var(--main)] px-3.5 py-2 text-sm font-semibold text-[var(--main)] cursor-pointer"
-              >
-                CSV template
-              </button>
-              <button
-                type="button"
-                onClick={() => setCsvModal({ open: true, kind: "mat", outlabId: "" })}
-                className="min-h-[42px] rounded-lg border border-[var(--main)] px-3.5 py-2 text-sm font-semibold text-[var(--main)] cursor-pointer"
-              >
-                Import CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => openMaterialForm()}
-                className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
-              >
-                Add material
-              </button>
+      {activeTab === "materials" && (() => {
+        const totalSkus = mats.length;
+        const inStockCount = mats.filter((m) => m.on && m.st >= 20).length;
+        const lowStockCount = mats.filter((m) => m.on && m.st > 0 && m.st < 20).length;
+        const outStockCount = mats.filter((m) => m.on && m.st === 0).length;
+        const gstSlabs = Array.from(new Set(mats.map((m) => m.g))).sort((a, b) => a - b);
+        const hasMatFilters =
+          Boolean(matQ.trim()) ||
+          Boolean(matCat) ||
+          matStock !== "all" ||
+          matGst !== "all";
+        const filteredMats = mats.filter((m) => {
+          if (!matchesQuery(m.n + m.hsn + getCategory(m.c).name + m.pk, matQ))
+            return false;
+          if (matCat && m.c !== matCat) return false;
+          if (matGst !== "all" && String(m.g) !== matGst) return false;
+          if (matStock === "in" && (!m.on || m.st < 20)) return false;
+          if (matStock === "low" && (!m.on || m.st <= 0 || m.st >= 20)) return false;
+          if (matStock === "out" && (!m.on || m.st !== 0)) return false;
+          return true;
+        });
+
+        return (
+          <div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+                Manage <span className="vmart-highlight">materials</span>
+              </h1>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadBlob(
+                      "materials-template.csv",
+                      buildCsvBlob([
+                        ["Material name", "Category", "Pack size", "HSN", "GST %", "Price without GST", "Stock"],
+                        ["Sample item", "Blood collection", "100 tubes", "3926", 5, 480, 50],
+                      ])
+                    )
+                  }
+                  className="vmart-btn-tap min-h-[40px] rounded-lg border border-[var(--line-strong)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--ink)] cursor-pointer sm:text-sm"
+                >
+                  CSV template
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCsvModal({ open: true, kind: "mat", outlabId: "" })}
+                  className="vmart-btn-tap min-h-[40px] rounded-lg border border-[var(--line-strong)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--ink)] cursor-pointer sm:text-sm"
+                >
+                  Import CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openMaterialForm()}
+                  className="vmart-btn-tap min-h-[40px] rounded-lg bg-[var(--ink)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#2c1252] cursor-pointer sm:text-sm"
+                >
+                  + Add material
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={matQ}
-                onChange={(e) => setMatQ(e.target.value)}
-                placeholder="Name or HSN"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Category
-              <select
-                value={matCat}
-                onChange={(e) => setMatCat(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              >
-                <option value="">All categories</option>
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+            {/* Live KPI Strip — 100% calculated from PostgreSQL mats, clickable to filter */}
+            <KpiRow
+              items={[
+                {
+                  label: "Total SKUs",
+                  value: totalSkus,
+                  active: matStock === "all",
+                  onClick: () => setMatStock("all"),
+                },
+                {
+                  label: "In stock",
+                  value: inStockCount,
+                  active: matStock === "in",
+                  onClick: () => setMatStock((v) => (v === "in" ? "all" : "in")),
+                },
+                {
+                  label: "Low stock",
+                  value: lowStockCount,
+                  active: matStock === "low",
+                  onClick: () => setMatStock((v) => (v === "low" ? "all" : "low")),
+                },
+                {
+                  label: "Out of stock",
+                  value: outStockCount,
+                  active: matStock === "out",
+                  onClick: () => setMatStock((v) => (v === "out" ? "all" : "out")),
+                },
+              ]}
+            />
 
-          <div className="vmart-table-wrap">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Photo</th>
-                  <th className="py-2.5 pr-3">Material</th>
-                  <th className="py-2.5 pr-3">Category</th>
-                  <th className="py-2.5 pr-3">HSN, GST</th>
-                  <th className="py-2.5 pr-3">Price</th>
-                  <th className="py-2.5 pr-3">Stock</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mats
-                  .filter(
-                    (m) =>
-                      matchesQuery(m.n + m.hsn, matQ) && (!matCat || m.c === matCat)
-                  )
-                  .map((m) => (
-                    <tr key={m.id} className="border-b border-[var(--line)]">
-                      <td className="py-2.5 pr-3">
-                        <MaterialThumb
-                          materialId={m.id}
-                          categoryId={m.c}
-                          photos={pics[m.id]}
-                          label={m.n}
-                        />
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <b>{m.n}</b>
-                        <br />
-                        <small className="text-[var(--soft)]">{m.pk}</small>
-                      </td>
-                      <td className="py-2.5 pr-3">{getCategory(m.c).name}</td>
-                      <td className="py-2.5 pr-3">
-                        {m.hsn || "No HSN"}, {m.g}%
-                      </td>
-                      <td className="py-2.5 pr-3">{inr(m.p)}</td>
-                      <td className="py-2.5 pr-3">
-                        {m.st < 20 ? (
-                          <span className="rounded bg-[var(--tint)] px-2 py-0.5 font-semibold text-[var(--bad)]">
-                            {m.st}
-                          </span>
-                        ) : (
-                          m.st
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
+            {/* Smart Unified Toolbar */}
+            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-3.5 shadow-[var(--shadow-card)] lg:flex-row lg:items-end lg:justify-between">
+              <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.9fr_0.75fr]">
+                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
+                  Search
+                  <input
+                    type="search"
+                    value={matQ}
+                    onChange={(e) => setMatQ(e.target.value)}
+                    placeholder="Name, HSN, or pack size…"
+                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-normal text-[var(--ink)] focus:bg-white"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
+                  Category
+                  <select
+                    value={matCat}
+                    onChange={(e) => setMatCat(e.target.value)}
+                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
+                  >
+                    <option value="">All categories</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
+                  Stock
+                  <select
+                    value={matStock}
+                    onChange={(e) =>
+                      setMatStock(e.target.value as "all" | "in" | "low" | "out")
+                    }
+                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
+                  >
+                    <option value="all">All stock</option>
+                    <option value="in">In stock (20+)</option>
+                    <option value="low">Low stock (1–19)</option>
+                    <option value="out">Out of stock (0)</option>
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
+                  GST
+                  <select
+                    value={matGst}
+                    onChange={(e) => setMatGst(e.target.value)}
+                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
+                  >
+                    <option value="all">All GST</option>
+                    {gstSlabs.map((g) => (
+                      <option key={g} value={String(g)}>
+                        {g}% GST
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 lg:justify-end">
+                {hasMatFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatQ("");
+                      setMatCat("");
+                      setMatStock("all");
+                      setMatGst("all");
+                    }}
+                    className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--link)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                  >
+                    Clear ({filteredMats.length})
+                  </button>
+                )}
+                <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setMatView("table")}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      matView === "table"
+                        ? "bg-[var(--ink)] text-white shadow-xs"
+                        : "text-[var(--soft)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMatView("grid")}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      matView === "grid"
+                        ? "bg-[var(--ink)] text-white shadow-xs"
+                        : "text-[var(--soft)] hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    Grid
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {filteredMats.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--line)] bg-white p-8 text-center">
+                <p className="text-sm text-[var(--soft)]">
+                  No materials match your current filters.
+                </p>
+              </div>
+            ) : matView === "grid" ? (
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4">
+                {filteredMats.map((m, idx) => {
+                  const cat = getCategory(m.c);
+                  return (
+                    <article
+                      key={m.id}
+                      style={{
+                        borderTopColor: cat.color,
+                        animationDelay: `${Math.min(idx, 8) * 30}ms`,
+                      }}
+                      className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-2.5 shadow-[var(--shadow-card)] sm:p-3.5"
+                    >
+                      <MaterialThumb
+                        materialId={m.id}
+                        categoryId={m.c}
+                        photos={pics[m.id]}
+                        size="l"
+                        label={m.n}
+                      />
+                      <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
+                        {m.n}
+                      </h3>
+                      <span className="truncate text-[11.5px] text-[var(--soft)]">
+                        {cat.name} · {m.pk}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
-                            m.on ? "" : "text-[var(--bad)]"
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            m.st === 0
+                              ? "bg-red-50 text-[var(--bad)]"
+                              : m.st < 20
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {m.on ? "Active" : "Inactive"}
+                          {m.st === 0 ? "Out of stock" : `${m.st} in stock`}
                         </span>
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openMaterialForm(m)}
-                            className="rounded-lg border border-[var(--main)] px-3 py-1.5 font-semibold text-[var(--main)] cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleMaterial(m.id)}
-                            className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                          >
-                            {m.on ? "Hide" : "Show"}
-                          </button>
-                        </div>
-                      </td>
+                        {!m.on && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-[var(--soft)]">
+                            Hidden
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5">
+                        <span className="font-[var(--font-display)] text-[16px] font-bold text-[var(--ink)] tabular-nums">
+                          {inr(m.p)}
+                        </span>{" "}
+                        <small className="text-[11px] text-[var(--soft)]">
+                          +{m.g}% · {m.hsn || "No HSN"}
+                        </small>
+                      </div>
+                      <div className="mt-auto grid grid-cols-2 gap-1.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => openMaterialForm(m)}
+                          className="vmart-btn-tap h-9 rounded-lg border border-[var(--ink)] text-xs font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleMaterial(m.id)}
+                          className="vmart-btn-tap h-9 rounded-lg border border-[var(--line)] text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
+                        >
+                          {m.on ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="vmart-table-wrap">
+                <table className="vmart-table">
+                  <thead>
+                    <tr>
+                      <th>Photo</th>
+                      <th>Material</th>
+                      <th>Category</th>
+                      <th>HSN, GST</th>
+                      <th>Price</th>
+                      <th>Stock</th>
+                      <th>Status</th>
+                      <th>Action</th>
                     </tr>
-                  ))}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {filteredMats.map((m) => {
+                      const cat = getCategory(m.c);
+                      return (
+                        <tr key={m.id}>
+                          <td>
+                            <MaterialThumb
+                              materialId={m.id}
+                              categoryId={m.c}
+                              photos={pics[m.id]}
+                              label={m.n}
+                            />
+                          </td>
+                          <td>
+                            <b className="block whitespace-nowrap text-[var(--ink)]">
+                              {m.n}
+                            </b>
+                            <small className="text-[var(--soft)]">{m.pk}</small>
+                          </td>
+                          <td>
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                              <span
+                                style={{ backgroundColor: cat.color }}
+                                className="h-2 w-2 shrink-0 rounded-full"
+                              />
+                              {cat.name}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap tabular-nums">
+                            {m.hsn || "No HSN"}, {m.g}%
+                          </td>
+                          <td className="whitespace-nowrap font-semibold tabular-nums">
+                            {inr(m.p)}
+                          </td>
+                          <td>
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                                m.st === 0
+                                  ? "bg-red-50 text-[var(--bad)]"
+                                  : m.st < 20
+                                  ? "bg-amber-50 text-amber-700"
+                                  : "bg-emerald-50 text-emerald-700"
+                              }`}
+                            >
+                              {m.st}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                m.on
+                                  ? "bg-[var(--lavender-soft)] text-[var(--ink)]"
+                                  : "bg-slate-100 text-[var(--soft)]"
+                              }`}
+                            >
+                              {m.on ? "Active" : "Hidden"}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openMaterialForm(m)}
+                                className="vmart-btn-tap rounded-lg border border-[var(--ink)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleMaterial(m.id)}
+                                className="vmart-btn-tap rounded-lg border border-[var(--line)] px-3 py-1.5 text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
+                              >
+                                {m.on ? "Hide" : "Show"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ALL MATERIAL ORDERS */}
       {activeTab === "all-material-orders" && (
         <div>
-          <h1 className="mb-4 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Material orders</h1>
+          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+            Material <span className="vmart-highlight">orders</span>
+          </h1>
+          <KpiRow
+            items={[
+              {
+                label: "Total orders",
+                value: orders.filter((o) => o.k === "m").length,
+                active: moSt === "",
+                onClick: () => setMoSt(""),
+              },
+              {
+                label: "To approve",
+                value: orders.filter((o) => o.k === "m" && o.s === 0).length,
+                active: moSt === "0",
+                onClick: () => setMoSt((v) => (v === "0" ? "" : "0")),
+              },
+              {
+                label: "Dispatched",
+                value: orders.filter((o) => o.k === "m" && o.s === 3).length,
+                active: moSt === "3",
+                onClick: () => setMoSt((v) => (v === "3" ? "" : "3")),
+              },
+              {
+                label: "Delivered",
+                value: orders.filter((o) => o.k === "m" && o.s === 4).length,
+                active: moSt === "4",
+                onClick: () => setMoSt((v) => (v === "4" ? "" : "4")),
+              },
+            ]}
+          />
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
               Search
@@ -654,7 +921,9 @@ export function AdminPortal() {
       {activeTab === "prices" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Tests/services and prices</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Tests/services <span className="vmart-highlight">& prices</span>
+            </h1>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -693,6 +962,24 @@ export function AdminPortal() {
               </button>
             </div>
           </div>
+
+          <KpiRow
+            items={[
+              { label: "Total tests", value: tests.length },
+              {
+                label: "Priced & live",
+                value: tests.filter((t) => t.on && t.p !== null).length,
+              },
+              {
+                label: "Waiting price",
+                value: tests.filter((t) => t.p === null).length,
+              },
+              {
+                label: "Hidden",
+                value: tests.filter((t) => !t.on).length,
+              },
+            ]}
+          />
 
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
@@ -826,7 +1113,45 @@ export function AdminPortal() {
       {/* ALL TEST ORDERS */}
       {activeTab === "all-test-orders" && (
         <div>
-          <h1 className="mb-4 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Test/service orders</h1>
+          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+            Test/service <span className="vmart-highlight">orders</span>
+          </h1>
+          {(() => {
+            const allSamples = orders
+              .filter((o) => o.k === "t")
+              .flatMap((o) => o.sm);
+            return (
+              <KpiRow
+                items={[
+                  {
+                    label: "Total samples",
+                    value: allSamples.length,
+                    active: toSt === "",
+                    onClick: () => setToSt(""),
+                  },
+                  {
+                    label: "In progress",
+                    value: allSamples.filter((s) => s.s >= 0 && s.s < 4).length,
+                    active: toSt === "in-progress",
+                    onClick: () =>
+                      setToSt((v) => (v === "in-progress" ? "" : "in-progress")),
+                  },
+                  {
+                    label: "Reports ready",
+                    value: allSamples.filter((s) => s.s === 4).length,
+                    active: toSt === "4",
+                    onClick: () => setToSt((v) => (v === "4" ? "" : "4")),
+                  },
+                  {
+                    label: "Ordered",
+                    value: allSamples.filter((s) => s.s === 0).length,
+                    active: toSt === "0",
+                    onClick: () => setToSt((v) => (v === "0" ? "" : "0")),
+                  },
+                ]}
+              />
+            );
+          })()}
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
               Search
@@ -846,6 +1171,7 @@ export function AdminPortal() {
                 className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
               >
                 <option value="">All statuses</option>
+                <option value="in-progress">In progress (not ready)</option>
                 {SAMPLE_STATUSES.map((s, idx) => (
                   <option key={s} value={String(idx)}>
                     {s}
@@ -883,7 +1209,11 @@ export function AdminPortal() {
                           (o?.n || "") +
                           sample.n,
                         toQ
-                      ) && (!toSt || String(sample.s) === toSt)
+                      ) &&
+                  (!toSt ||
+                    (toSt === "in-progress"
+                      ? sample.s >= 0 && sample.s < 4
+                      : String(sample.s) === toSt))
                     );
                   })
                   .map(({ order, sample }) => {
@@ -929,7 +1259,9 @@ export function AdminPortal() {
       {activeTab === "labs" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Labs</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Partner <span className="vmart-highlight">labs</span>
+            </h1>
             <button
               type="button"
               onClick={() => openLabForm()}
@@ -938,6 +1270,32 @@ export function AdminPortal() {
               Add lab
             </button>
           </div>
+          <KpiRow
+            items={[
+              {
+                label: "Total labs",
+                value: labs.length,
+                active: labSrc === "",
+                onClick: () => setLabSrc(""),
+              },
+              {
+                label: "B2B clients",
+                value: labs.filter((l) => l.src === "b2b").length,
+                active: labSrc === "b2b",
+                onClick: () => setLabSrc((v) => (v === "b2b" ? "" : "b2b")),
+              },
+              {
+                label: "Admin added",
+                value: labs.filter((l) => l.src !== "b2b").length,
+                active: labSrc === "admin",
+                onClick: () => setLabSrc((v) => (v === "admin" ? "" : "admin")),
+              },
+              {
+                label: "Due from labs",
+                value: inr(labs.reduce((sum, l) => sum + getLabDue(l.id), 0)),
+              },
+            ]}
+          />
 
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
             <label className="grid gap-1 text-sm font-semibold">
@@ -1039,7 +1397,9 @@ export function AdminPortal() {
       {activeTab === "outlabs" && (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Outlabs</h1>
+            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+              Partner <span className="vmart-highlight">outlabs</span>
+            </h1>
             <button
               type="button"
               onClick={() => openOutlabForm()}
@@ -1048,6 +1408,32 @@ export function AdminPortal() {
               Onboard outlab
             </button>
           </div>
+          <KpiRow
+            items={[
+              {
+                label: "Total outlabs",
+                value: outs.length,
+              },
+              {
+                label: "Active outlabs",
+                value: outs.filter((o) => o.on).length,
+              },
+              {
+                label: "Tests listed",
+                value: tests.length,
+              },
+              {
+                label: "Payable to outlabs",
+                value: inr(
+                  orders
+                    .filter((o) => o.k === "t")
+                    .flatMap((o) => o.sm)
+                    .filter((s) => s.s === 4)
+                    .reduce((sum, s) => sum + s.c, 0)
+                ),
+              },
+            ]}
+          />
 
           <div className="vmart-table-wrap">
             <table className="vmart-table">
@@ -1131,7 +1517,9 @@ export function AdminPortal() {
       {/* BRAND / LOGO */}
       {activeTab === "brand" && (
         <div>
-          <h1 className="mb-5 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Logo and colours</h1>
+          <h1 className="mb-5 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
+            Logo <span className="vmart-highlight">& branding</span>
+          </h1>
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-xs">
               <h2 className="text-lg font-semibold tracking-[-0.01em]">AVMLabs / VSoft Logo</h2>
