@@ -189,7 +189,7 @@ export function LabPortal() {
                     No materials match. Try another word.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,225px),1fr))] gap-3.5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4">
                     {list.map((m) => {
                       const cat = getCategory(m.c);
                       const inCart = cart[m.id] || 0;
@@ -197,7 +197,7 @@ export function LabPortal() {
                         <article
                           key={m.id}
                           style={{ borderTopColor: cat.color }}
-                          className="flex flex-col gap-1.5 rounded-xl border border-[var(--line)] border-t-[10px] bg-white p-3.5 shadow-xs transition hover:shadow-md"
+                          className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-[var(--line)] border-t-[6px] bg-white p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] transition hover:-translate-y-0.5 hover:shadow-md sm:border-t-[8px] sm:p-3.5"
                         >
                           <MaterialThumb
                             categoryId={m.c}
@@ -206,52 +206,52 @@ export function LabPortal() {
                             onClick={() => setPhotoModal({ mat: m, index: 0 })}
                             label={`View photos of ${m.n}`}
                           />
-                          <h3 className="text-base font-bold leading-snug">
+                          <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[15px]">
                             {m.n}
                           </h3>
-                          <span className="text-sm text-[var(--soft)]">
+                          <span className="truncate text-[11.5px] text-[var(--soft)] sm:text-[13px]">
                             {m.pk}
                           </span>
                           <div>
                             {m.st === 0 ? (
-                              <span className="inline-block rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold text-[var(--bad)]">
+                              <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--bad)] sm:text-xs">
                                 Out of stock
                               </span>
                             ) : m.st < 20 ? (
-                              <span className="inline-block rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold text-[var(--bad)]">
+                              <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 sm:text-xs">
                                 {m.st} left
                               </span>
                             ) : (
-                              <span className="inline-block rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold">
+                              <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 sm:text-xs">
                                 In stock
                               </span>
                             )}
                           </div>
-                          <div>
-                            <span className="text-xl font-semibold tracking-[-0.015em]">
+                          <div className="mt-1">
+                            <span className="block text-[16px] font-bold leading-tight tracking-[-0.015em] text-[var(--ink)] tabular-nums sm:inline sm:text-[19px]">
                               {inr(m.p)}
                             </span>{" "}
-                            <small className="text-xs text-[var(--soft)]">
+                            <small className="text-[10.5px] text-[var(--soft)] sm:text-xs">
                               + {m.g}% GST
                             </small>
                           </div>
                           <div className="mt-auto pt-2">
                             {inCart > 0 ? (
-                              <div className="flex items-center gap-1">
+                              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() => updateCart(m.id, -1)}
-                                  className="h-10 w-11 rounded-lg border border-[var(--main)] font-bold text-[var(--main)] cursor-pointer"
+                                  className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
                                 >
                                   −
                                 </button>
-                                <b className="min-w-[32px] text-center">
+                                <b className="min-w-[28px] text-center text-sm tabular-nums">
                                   {inCart}
                                 </b>
                                 <button
                                   type="button"
                                   onClick={() => updateCart(m.id, 1)}
-                                  className="h-10 w-11 rounded-lg border border-[var(--main)] font-bold text-[var(--main)] cursor-pointer"
+                                  className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
                                 >
                                   +
                                 </button>
@@ -260,7 +260,7 @@ export function LabPortal() {
                               <button
                                 type="button"
                                 onClick={() => updateCart(m.id, 1)}
-                                className="min-h-[42px] w-full rounded-lg bg-[var(--sun)] px-3 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                                className="h-9 w-full rounded-lg bg-[var(--sun)] px-2 text-[12.5px] font-bold text-[var(--onsun)] shadow-xs transition hover:brightness-95 cursor-pointer sm:h-10 sm:px-3 sm:text-sm"
                               >
                                 Add to cart
                               </button>
@@ -268,7 +268,7 @@ export function LabPortal() {
                               <button
                                 type="button"
                                 disabled
-                                className="min-h-[42px] w-full rounded-lg border border-[var(--line)] px-3 py-2 text-sm opacity-45 cursor-not-allowed"
+                                className="h-9 w-full rounded-lg border border-[var(--line)] bg-slate-50 px-2 text-[12.5px] font-medium text-[var(--soft)] opacity-60 cursor-not-allowed sm:h-10 sm:px-3 sm:text-sm"
                               >
                                 Out of stock
                               </button>
@@ -930,12 +930,13 @@ export function LabPortal() {
                     key={o.id}
                     className="flex flex-wrap items-start justify-between gap-4 py-4"
                   >
-                    <div className="min-w-[260px] flex-1">
+                    <div className="min-w-0 flex-1">
                       <h3 className="font-bold">
-                        {o.id}, {formatDate(o.on)}
+                        {o.id} · <span className="whitespace-nowrap">{formatDate(o.on)}</span>
                       </h3>
                       <span className="text-sm text-[var(--soft)]">
-                        {o.pat.n}, {o.pat.age}, {o.pat.sex}. Ref {o.pat.ref}
+                        {o.pat.n}, {o.pat.age}, {o.pat.sex} ·{" "}
+                        <span className="whitespace-nowrap">Ref {o.pat.ref}</span>
                       </span>
                       <div className="mt-2 space-y-1.5">
                         {o.sm.map((s) => (
@@ -1102,14 +1103,13 @@ export function LabPortal() {
                                 key={o.id}
                                 className="border-b border-[var(--line)]"
                               >
-                                <td className="py-2.5 pr-3">
-                                  <b>INV-{o.id}</b>
-                                  <br />
-                                  <small className="text-[var(--soft)]">
+                                <td className="py-2.5 pr-3 whitespace-nowrap">
+                                  <b className="block">INV-{o.id}</b>
+                                  <small className="block text-[var(--soft)]">
                                     {formatDate(o.on)}
                                   </small>
                                 </td>
-                                <td className="py-2.5 pr-3 font-bold">
+                                <td className="py-2.5 pr-3 whitespace-nowrap font-bold">
                                   {inr(getOrderTotals(o).total)}
                                 </td>
                                 <td className="py-2.5 pr-3">

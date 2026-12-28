@@ -70,10 +70,14 @@ export function OrderDetailModal({
           <div className="mb-3 rounded-lg bg-[var(--tint)] p-3 text-sm">
             <b>{order.pat.n}</b>, {order.pat.age}, {order.pat.sex}
             <br />
-            <span className="text-xs text-[var(--soft)]">
-              Ref {order.pat.ref}
-              {order.pat.ph ? ` · Mobile ${order.pat.ph}` : ""}
-              {order.pat.dr ? ` · Referred by ${order.pat.dr}` : ""}
+            <span className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--soft)]">
+              <span className="whitespace-nowrap">Ref {order.pat.ref}</span>
+              {order.pat.ph && (
+                <span className="whitespace-nowrap tabular-nums">· Mobile {order.pat.ph}</span>
+              )}
+              {order.pat.dr && (
+                <span className="whitespace-nowrap">· Referred by {order.pat.dr}</span>
+              )}
             </span>
           </div>
 
@@ -162,7 +166,7 @@ export function OrderDetailModal({
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-5 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
         {isClient && !order.paid && onPayNow && (
           <button
             type="button"
@@ -170,7 +174,7 @@ export function OrderDetailModal({
               onClose();
               onPayNow(order.id);
             }}
-            className="min-h-[40px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+            className="min-h-[42px] w-full rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer sm:w-auto"
           >
             Pay now
           </button>
@@ -179,7 +183,7 @@ export function OrderDetailModal({
           <button
             type="button"
             onClick={() => downloadGstInvoicePdf(order, buyerLab)}
-            className="min-h-[40px] rounded-lg border border-[var(--main)] px-4 py-2 text-sm font-semibold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
+            className="min-h-[42px] w-full rounded-lg border border-[var(--main)] px-4 py-2 text-sm font-semibold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:w-auto"
           >
             Invoice (PDF)
           </button>
@@ -187,7 +191,7 @@ export function OrderDetailModal({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[40px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer"
+          className="min-h-[42px] w-full rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer sm:w-auto"
         >
           Close
         </button>

@@ -102,6 +102,7 @@ textarea:focus {
 
 .vmart-table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -110,8 +111,9 @@ textarea:focus {
 
 .vmart-table {
   width: 100%;
+  min-width: 760px;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -122,8 +124,8 @@ textarea:focus {
 }
 
 .vmart-table th {
-  padding: 12px 16px;
-  font-size: 0.72rem;
+  padding: 11px 14px;
+  font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -145,8 +147,47 @@ textarea:focus {
 }
 
 .vmart-table td {
-  padding: 13px 16px;
+  padding: 12px 14px;
   vertical-align: middle;
+  min-width: 120px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.vmart-table td button,
+.vmart-table td select,
+.vmart-table td a {
+  white-space: nowrap;
+}
+
+.vmart-table td:first-child {
+  min-width: 130px;
+}
+
+/* Subtle horizontal scrollbar cue on touch devices */
+.vmart-table-wrap::-webkit-scrollbar {
+  height: 6px;
+}
+.vmart-table-wrap::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 0 0 14px 14px;
+}
+.vmart-table-wrap::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+@media (min-width: 640px) {
+  .vmart-table {
+    font-size: 0.875rem;
+  }
+  .vmart-table th {
+    padding: 12px 16px;
+    font-size: 0.72rem;
+  }
+  .vmart-table td {
+    padding: 13px 16px;
+  }
 }
 
 /* Login hero subtle dot pattern */

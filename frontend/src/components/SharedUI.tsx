@@ -41,10 +41,10 @@ export function MaterialThumb({
   const cat = getCategory(categoryId);
   const sizeClass =
     size === "l"
-      ? "w-full h-[150px]"
+      ? "w-full h-[112px] sm:h-[146px]"
       : size === "xl"
       ? "w-full h-[min(46vh,340px)]"
-      : "w-[60px] h-[60px] shrink-0";
+      : "w-[56px] h-[56px] sm:w-[60px] sm:h-[60px] shrink-0";
 
   return (
     <button
@@ -172,18 +172,18 @@ export function KpiRow({ items }: { items: { value: string | number; label: stri
     "border-t-[#10b981]",
   ];
   return (
-    <div className="mb-6 grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:grid-cols-4 sm:gap-4">
+    <div className="mb-5 grid grid-cols-2 gap-2.5 sm:mb-6 sm:gap-4 lg:grid-cols-4">
       {items.map((k, idx) => (
         <div
           key={idx}
-          className={`rounded-2xl border border-[var(--line)] border-t-[3px] ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border border-[var(--line)] border-t-[3px] ${
             accents[idx % accents.length]
-          } bg-white px-5 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md`}
+          } bg-white px-3 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md sm:rounded-2xl sm:px-5 sm:py-4`}
         >
-          <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[var(--soft)]">
+          <span className="line-clamp-2 min-h-[2.4em] text-[10px] font-semibold uppercase leading-tight tracking-wider text-[var(--soft)] sm:min-h-0 sm:text-[11.5px]">
             {k.label}
           </span>
-          <b className="mt-2 block text-[clamp(22px,2.4vw,30px)] font-bold leading-tight tracking-tight text-[var(--ink)] tabular-nums">
+          <b className="mt-1.5 block truncate text-[clamp(16px,4.1vw,28px)] font-bold leading-tight tracking-tight text-[var(--ink)] tabular-nums sm:mt-2">
             {k.value}
           </b>
         </div>

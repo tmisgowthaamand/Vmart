@@ -266,19 +266,23 @@ export function OutlabPortal() {
                         key={sample.sid}
                         className="border-b border-[var(--line)]"
                       >
-                        <td className="py-2.5 pr-3">
-                          <b>{sample.sid}</b>
-                          <br />
-                          <small className="text-[var(--soft)]">
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                          <b className="block">{sample.sid}</b>
+                          <small className="block text-[var(--soft)]">
                             {formatDate(order.on)}
                           </small>
                         </td>
                         <td className="py-2.5 pr-3">
-                          <b>{order.pat.n}</b>
-                          <br />
-                          <small className="text-[var(--soft)]">
-                            {order.pat.age}, {order.pat.sex}. {order.pat.ph}
-                            <br />
+                          <b className="block whitespace-nowrap text-[var(--ink)]">{order.pat.n}</b>
+                          <small className="block whitespace-nowrap text-[var(--soft)]">
+                            {order.pat.age}, {order.pat.sex}
+                          </small>
+                          {order.pat.ph && (
+                            <small className="block whitespace-nowrap tabular-nums text-[var(--soft)]">
+                              {order.pat.ph}
+                            </small>
+                          )}
+                          <small className="block whitespace-nowrap text-[var(--soft)]">
                             Ref {order.pat.ref}
                           </small>
                         </td>

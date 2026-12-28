@@ -257,7 +257,7 @@ export function AdminPortal() {
       {/* OVERVIEW */}
       {activeTab === "overview" && (
         <div>
-          <h1 className="mb-5 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Overview</h1>
+          <h1 className="mb-4 text-[22px] font-bold tracking-[-0.02em] text-[var(--ink)] sm:mb-5 sm:text-[28px]">Overview</h1>
           <KpiRow
             items={[
               {
@@ -287,20 +287,20 @@ export function AdminPortal() {
             ]}
           />
 
-          <h2 className="mb-3 text-xl font-semibold tracking-[-0.015em]">
+          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">
             Outlab tests/services waiting for your price
           </h2>
           {tests.filter((t) => t.p == null).length === 0 ? (
             <p className="mb-7 text-sm text-[var(--soft)]">No tests are waiting.</p>
           ) : (
-            <div className="mb-7 overflow-x-auto">
+            <div className="vmart-table-wrap mb-6 sm:mb-7">
               <table className="vmart-table">
                 <thead>
-                  <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                    <th className="py-2.5 pr-3">Test</th>
-                    <th className="py-2.5 pr-3">Outlab</th>
-                    <th className="py-2.5 pr-3">Outlab rate</th>
-                    <th className="py-2.5">Action</th>
+                  <tr>
+                    <th>Test</th>
+                    <th>Outlab</th>
+                    <th>Outlab rate</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -309,20 +309,20 @@ export function AdminPortal() {
                     .map((t) => {
                       const ol = getOutlab(t.ol);
                       return (
-                        <tr key={t.id} className="border-b border-[var(--line)]">
-                          <td className="py-2.5 pr-3 font-semibold">{t.n}</td>
-                          <td className="py-2.5 pr-3">
+                        <tr key={t.id}>
+                          <td className="font-semibold text-[var(--ink)]">{t.n}</td>
+                          <td className="whitespace-nowrap">
                             {ol?.n}, {ol?.city}
                           </td>
-                          <td className="py-2.5 pr-3">{inr(t.c)}</td>
-                          <td className="py-2.5">
+                          <td className="whitespace-nowrap font-semibold">{inr(t.c)}</td>
+                          <td>
                             <button
                               type="button"
                               onClick={() => {
                                 setPriceModal(t);
                                 setPriceInput("");
                               }}
-                              className="rounded-lg bg-[var(--sun)] px-3 py-1.5 font-bold text-[var(--onsun)] cursor-pointer"
+                              className="whitespace-nowrap rounded-lg bg-[var(--sun)] px-3 py-1.5 text-xs font-bold text-[var(--onsun)] shadow-xs transition hover:brightness-95 cursor-pointer sm:text-sm"
                             >
                               Set lab price
                             </button>
@@ -335,7 +335,7 @@ export function AdminPortal() {
             </div>
           )}
 
-          <h2 className="mb-3 text-xl font-semibold tracking-[-0.015em]">Low stock</h2>
+          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">Low stock</h2>
           <div className="vmart-table-wrap">
             <table className="vmart-table">
               <thead>
@@ -577,12 +577,11 @@ export function AdminPortal() {
                     const t = getOrderTotals(o);
                     return (
                       <tr key={o.id} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3">
-                          <b>{o.id}</b>
-                          <br />
-                          <small className="text-[var(--soft)]">{formatDate(o.on)}</small>
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                          <b className="block">{o.id}</b>
+                          <small className="block text-[var(--soft)]">{formatDate(o.on)}</small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
                           {l?.n}, {l?.city}
                         </td>
                         <td className="py-2.5 pr-3">
@@ -882,23 +881,22 @@ export function AdminPortal() {
                     const o = getOutlab(sample.ol);
                     return (
                       <tr key={sample.sid} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3">
-                          <b>{sample.sid}</b>
-                          <br />
-                          <small className="text-[var(--soft)]">
-                            {order.id}, {formatDate(order.on)}
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                          <b className="block">{sample.sid}</b>
+                          <small className="block text-[var(--soft)]">
+                            {order.id} · {formatDate(order.on)}
                           </small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
                           {l?.n}, {l?.city}
                         </td>
                         <td className="py-2.5 pr-3">{sample.n}</td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
                           {o?.n}, {o?.city}
                         </td>
-                        <td className="py-2.5 pr-3">{inr(sample.p)}</td>
-                        <td className="py-2.5 pr-3">{inr(sample.c)}</td>
-                        <td className="py-2.5 pr-3">{getSampleStatusLabel(sample)}</td>
+                        <td className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.p)}</td>
+                        <td className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.c)}</td>
+                        <td className="py-2.5 pr-3 whitespace-nowrap">{getSampleStatusLabel(sample)}</td>
                         <td className="py-2.5">
                           <button
                             type="button"
@@ -978,21 +976,20 @@ export function AdminPortal() {
                   )
                   .map((l) => (
                     <tr key={l.id} className="border-b border-[var(--line)]">
-                      <td className="py-2.5 pr-3">
-                        <b>{l.n}</b>
-                        <br />
-                        <small className="text-[var(--soft)]">
-                          {l.code}, {l.city} ({l.state})
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <b className="block">{l.n}</b>
+                        <small className="block text-[var(--soft)]">
+                          {l.code} · {l.city} ({l.state})
                         </small>
                       </td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
                         {l.src === "b2b" ? "AVMLabs B2B client" : "Added by Admin"}
                       </td>
-                      <td className="py-2.5 pr-3">{l.gst || "Not given"}</td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{l.gst || "Not given"}</td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
                         {l.lim ? inr(l.lim) : "Pay now only"}
                       </td>
-                      <td className="py-2.5 pr-3">{inr(getLabDue(l.id))}</td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">{inr(getLabDue(l.id))}</td>
                       <td className="py-2.5 pr-3">
                         <span
                           className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
