@@ -2,11 +2,13 @@
 
 import React, { useState } from "react";
 import {
+  CATEGORIES,
   getCategory,
   ORDER_STATUSES,
   SAMPLE_STATUSES,
   SELLER,
 } from "@/lib/constants";
+import { SlidersHorizontal, X } from "lucide-react";
 import {
   calculateTotals,
   downloadGstInvoicePdf,
@@ -52,6 +54,11 @@ export function LabPortal() {
   // Shop / Cart state
   const [catFilter, setCatFilter] = useState("");
   const [shopQ, setShopQ] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "in" | "low">("all");
+  const [gstFilter, setGstFilter] = useState<string>("all");
+  const [priceFilter, setPriceFilter] = useState<"all" | "u1k" | "1k10k" | "o10k">("all");
+  const [sortBy, setSortBy] = useState<"cat" | "price-asc" | "price-desc" | "name">("cat");
+  const [showFilters, setShowFilters] = useState(false);
   const [poNumber, setPoNumber] = useState("");
   const [matPayMode, setMatPayMode] = useState<"now" | "credit">("now");
   const [photoModal, setPhotoModal] = useState<{
@@ -151,147 +158,455 @@ export function LabPortal() {
             onSelectCategory={setCatFilter}
           />
 
-          <div className="mt-5 mb-3 max-w-[360px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={shopQ}
-                onChange={(e) => setShopQ(e.target.value)}
-                placeholder="Tubes, kits, gloves…"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-          </div>
-
           {(() => {
-            const list = mats.filter(
-              (m) =>
-                m.on &&
-                (!catFilter || m.c === catFilter) &&
-                matchesQuery(m.n + getCategory(m.c).name, shopQ)
+            const activeMats = mats.filter((m) => m.on);
+            const gstSlabs = Array.from(new Set(activeMats.map((m) => m.g))).sort(
+              (a, b) => a - b
             );
-            return (
-              <>
-                <div className="mb-3 flex items-center justify-between text-sm">
-                  <span>
-                    {catFilter ? `${getCategory(catFilter).name}, ` : ""}
-                    {list.length} item{list.length === 1 ? "" : "s"}
+            const activeFilterCount =
+              (catFilter ? 1 : 0) +
+              (stockFilter !== "all" ? 1 : 0) +
+              (gstFilter !== "all" ? 1 : 0) +
+              (priceFilter !== "all" ? 1 : 0) +
+              (shopQ.trim() ? 1 : 0);
+
+            const clearAllFilters = () => {
+              setCatFilter("");
+              setStockFilter("all");
+              setGstFilter("all");
+              setPriceFilter("all");
+              setShopQ("");
+            };
+
+            const list = activeMats
+              .filter((m) => {
+                if (catFilter && m.c !== catFilter) return false;
+                if (stockFilter === "in" && m.st <= 0) return false;
+                if (stockFilter === "low" && (m.st <= 0 || m.st >= 20)) return false;
+                if (gstFilter !== "all" && String(m.g) !== gstFilter) return false;
+                if (priceFilter === "u1k" && m.p >= 1000) return false;
+                if (priceFilter === "1k10k" && (m.p < 1000 || m.p > 10000)) return false;
+                if (priceFilter === "o10k" && m.p <= 10000) return false;
+                if (!matchesQuery(m.n + getCategory(m.c).name + m.hsn, shopQ))
+                  return false;
+                return true;
+              })
+              .sort((a, b) => {
+                if (sortBy === "price-asc") return a.p - b.p;
+                if (sortBy === "price-desc") return b.p - a.p;
+                if (sortBy === "name") return a.n.localeCompare(b.n);
+                const ca = CATEGORIES.findIndex((x) => x.id === a.c);
+                const cb = CATEGORIES.findIndex((x) => x.id === b.c);
+                return ca !== cb ? ca - cb : a.n.localeCompare(b.n);
+              });
+
+            const renderProductCard = (m: Material, idx: number) => {
+              const cat = getCategory(m.c);
+              const inCart = cart[m.id] || 0;
+              return (
+                <article
+                  key={m.id}
+                  style={{
+                    borderTopColor: cat.color,
+                    animationDelay: `${Math.min(idx, 8) * 30}ms`,
+                  }}
+                  className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-2.5 shadow-[var(--shadow-card)] sm:border-t-[5px] sm:p-3.5"
+                >
+                  <MaterialThumb
+                    materialId={m.id}
+                    categoryId={m.c}
+                    photos={pics[m.id]}
+                    size="l"
+                    onClick={() => setPhotoModal({ mat: m, index: 0 })}
+                    label={`View photos of ${m.n}`}
+                  />
+                  <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
+                    {m.n}
+                  </h3>
+                  <span className="truncate text-[11.5px] text-[var(--soft)] sm:text-[12.5px]">
+                    {m.pk}
                   </span>
-                  {catFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setCatFilter("")}
-                      className="rounded-lg border border-[var(--main)] px-3 py-1 text-xs font-semibold text-[var(--main)] cursor-pointer"
-                    >
-                      Show all categories
-                    </button>
-                  )}
+                  <div>
+                    {m.st === 0 ? (
+                      <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--bad)] sm:text-xs">
+                        Out of stock
+                      </span>
+                    ) : m.st < 20 ? (
+                      <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 sm:text-xs">
+                        {m.st} left
+                      </span>
+                    ) : (
+                      <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 sm:text-xs">
+                        In stock
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1">
+                    <span className="block text-[15.5px] font-bold leading-tight tracking-[-0.015em] text-[var(--ink)] tabular-nums sm:inline sm:text-[18px]">
+                      {inr(m.p)}
+                    </span>{" "}
+                    <small className="text-[10.5px] text-[var(--soft)] sm:text-xs">
+                      + {m.g}% GST
+                    </small>
+                  </div>
+                  <div className="mt-auto pt-2">
+                    {inCart > 0 ? (
+                      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateCart(m.id, -1)}
+                          className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
+                        >
+                          −
+                        </button>
+                        <b className="min-w-[28px] text-center text-sm tabular-nums">
+                          {inCart}
+                        </b>
+                        <button
+                          type="button"
+                          onClick={() => updateCart(m.id, 1)}
+                          className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
+                        >
+                          +
+                        </button>
+                      </div>
+                    ) : m.st > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateCart(m.id, 1)}
+                        className="vmart-btn-tap h-9 w-full rounded-lg bg-[var(--sun)] px-2 text-[12.5px] font-bold text-[var(--onsun)] shadow-xs hover:brightness-95 cursor-pointer sm:h-10 sm:px-3 sm:text-sm"
+                      >
+                        Add to cart
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="h-9 w-full rounded-lg border border-[var(--line)] bg-slate-50 px-2 text-[12.5px] font-medium text-[var(--soft)] opacity-60 cursor-not-allowed sm:h-10 sm:px-3 sm:text-sm"
+                      >
+                        Out of stock
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            };
+
+            const groupedCategories =
+              sortBy === "cat" && !catFilter
+                ? CATEGORIES.map((c) => ({
+                    cat: c,
+                    items: list.filter((m) => m.c === c.id),
+                  })).filter((g) => g.items.length > 0)
+                : null;
+
+            return (
+              <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-[248px_1fr]">
+                {/* Mobile / Tablet Filter Toggle */}
+                <div className="flex items-center gap-2 lg:hidden">
+                  <input
+                    type="search"
+                    value={shopQ}
+                    onChange={(e) => setShopQ(e.target.value)}
+                    placeholder="Search tubes, kits, HSN…"
+                    aria-label="Search materials"
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-white px-3.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFilters((v) => !v)}
+                    className="vmart-btn-tap inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--line-strong)] bg-white px-3.5 text-xs font-semibold text-[var(--ink)] cursor-pointer"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                  </button>
                 </div>
 
-                {list.length === 0 ? (
-                  <p className="text-sm text-[var(--soft)]">
-                    No materials match. Try another word.
-                  </p>
-                ) : (
-                  <div
-                    key={catFilter || "all"}
-                    className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4"
-                  >
-                    {list.map((m, idx) => {
-                      const cat = getCategory(m.c);
-                      const inCart = cart[m.id] || 0;
-                      return (
-                        <article
-                          key={m.id}
-                          style={{
-                            borderTopColor: cat.color,
-                            animationDelay: `${Math.min(idx, 10) * 35}ms`,
-                          }}
-                          className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-2.5 shadow-[var(--shadow-card)] sm:border-t-[5px] sm:p-3.5"
+                {/* Amazon-Style Left Filter Sidebar */}
+                <aside
+                  aria-label="Filters"
+                  className={`${
+                    showFilters ? "block" : "hidden"
+                  } rounded-2xl border border-[var(--line)] bg-white p-4 shadow-[var(--shadow-card)] lg:sticky lg:top-[124px] lg:block`}
+                >
+                  <div className="mb-3 flex items-center justify-between border-b border-[var(--line)] pb-2.5">
+                    <b className="font-[var(--font-display)] text-sm font-bold uppercase tracking-wider text-[var(--ink)]">
+                      Filters
+                    </b>
+                    <div className="flex items-center gap-2">
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearAllFilters}
+                          className="text-xs font-semibold text-[var(--link)] hover:underline cursor-pointer"
                         >
-                          <MaterialThumb
-                            materialId={m.id}
-                            categoryId={m.c}
-                            photos={pics[m.id]}
-                            size="l"
-                            onClick={() => setPhotoModal({ mat: m, index: 0 })}
-                            label={`View photos of ${m.n}`}
-                          />
-                          <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[15px]">
-                            {m.n}
-                          </h3>
-                          <span className="truncate text-[11.5px] text-[var(--soft)] sm:text-[13px]">
-                            {m.pk}
-                          </span>
-                          <div>
-                            {m.st === 0 ? (
-                              <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--bad)] sm:text-xs">
-                                Out of stock
-                              </span>
-                            ) : m.st < 20 ? (
-                              <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 sm:text-xs">
-                                {m.st} left
-                              </span>
-                            ) : (
-                              <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 sm:text-xs">
-                                In stock
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-1">
-                            <span className="block text-[16px] font-bold leading-tight tracking-[-0.015em] text-[var(--ink)] tabular-nums sm:inline sm:text-[19px]">
-                              {inr(m.p)}
-                            </span>{" "}
-                            <small className="text-[10.5px] text-[var(--soft)] sm:text-xs">
-                              + {m.g}% GST
-                            </small>
-                          </div>
-                          <div className="mt-auto pt-2">
-                            {inCart > 0 ? (
-                              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => updateCart(m.id, -1)}
-                                  className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
-                                >
-                                  −
-                                </button>
-                                <b className="min-w-[28px] text-center text-sm tabular-nums">
-                                  {inCart}
-                                </b>
-                                <button
-                                  type="button"
-                                  onClick={() => updateCart(m.id, 1)}
-                                  className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
-                                >
-                                  +
-                                </button>
-                              </div>
-                            ) : m.st > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => updateCart(m.id, 1)}
-                                className="h-9 w-full rounded-lg bg-[var(--sun)] px-2 text-[12.5px] font-bold text-[var(--onsun)] shadow-xs transition hover:brightness-95 cursor-pointer sm:h-10 sm:px-3 sm:text-sm"
-                              >
-                                Add to cart
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled
-                                className="h-9 w-full rounded-lg border border-[var(--line)] bg-slate-50 px-2 text-[12.5px] font-medium text-[var(--soft)] opacity-60 cursor-not-allowed sm:h-10 sm:px-3 sm:text-sm"
-                              >
-                                Out of stock
-                              </button>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
+                          Clear all
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowFilters(false)}
+                        aria-label="Close filters"
+                        className="rounded-md p-1 text-[var(--soft)] hover:bg-[var(--lavender-soft)] lg:hidden cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                )}
-              </>
+
+                  {/* Desktop Search inside sidebar */}
+                  <div className="mb-4 hidden lg:block">
+                    <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
+                      Search
+                      <input
+                        type="search"
+                        value={shopQ}
+                        onChange={(e) => setShopQ(e.target.value)}
+                        placeholder="Tubes, kits, HSN…"
+                        className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-normal text-[var(--ink)] focus:bg-white"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Category List with Live Counts */}
+                  <div className="mb-4">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+                      Categories
+                    </p>
+                    <ul className="grid gap-0.5 text-[13px]">
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => setCatFilter("")}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
+                            !catFilter
+                              ? "bg-[var(--lavender-soft)] font-bold text-[var(--ink)]"
+                              : "text-[var(--soft)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"
+                          }`}
+                        >
+                          <span>All categories</span>
+                          <span className="text-xs tabular-nums">{activeMats.length}</span>
+                        </button>
+                      </li>
+                      {CATEGORIES.map((c) => {
+                        const count = activeMats.filter((m) => m.c === c.id).length;
+                        if (count === 0) return null;
+                        const active = catFilter === c.id;
+                        return (
+                          <li key={c.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCatFilter(active ? "" : c.id);
+                                setShowFilters(false);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
+                                active
+                                  ? "bg-[var(--ink)] font-semibold text-white"
+                                  : "text-[var(--soft)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span
+                                  style={{ backgroundColor: c.color }}
+                                  className="h-2 w-2 shrink-0 rounded-full"
+                                />
+                                <span className="truncate">{c.name}</span>
+                              </span>
+                              <span className="shrink-0 text-xs tabular-nums opacity-80">
+                                {count}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  {/* Availability Filter */}
+                  <div className="mb-4 border-t border-[var(--line)] pt-3.5">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+                      Availability
+                    </p>
+                    <div className="grid gap-1.5 text-[13px]">
+                      {(
+                        [
+                          ["all", "All items"],
+                          ["in", "In stock only"],
+                          ["low", "Low stock (< 20)"],
+                        ] as const
+                      ).map(([val, lbl]) => (
+                        <label
+                          key={val}
+                          className="flex items-center gap-2 text-[var(--ink)] cursor-pointer"
+                        >
+                          <input
+                            type="radio"
+                            name="stockFilter"
+                            checked={stockFilter === val}
+                            onChange={() => setStockFilter(val)}
+                            className="accent-[var(--ink)]"
+                          />
+                          <span>{lbl}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Price Range Filter */}
+                  <div className="mb-4 border-t border-[var(--line)] pt-3.5">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+                      Price range
+                    </p>
+                    <div className="grid gap-1.5 text-[13px]">
+                      {(
+                        [
+                          ["all", "All prices"],
+                          ["u1k", "Under ₹1,000"],
+                          ["1k10k", "₹1,000 – ₹10,000"],
+                          ["o10k", "₹10,000 & above"],
+                        ] as const
+                      ).map(([val, lbl]) => (
+                        <label
+                          key={val}
+                          className="flex items-center gap-2 text-[var(--ink)] cursor-pointer"
+                        >
+                          <input
+                            type="radio"
+                            name="priceFilter"
+                            checked={priceFilter === val}
+                            onChange={() => setPriceFilter(val)}
+                            className="accent-[var(--ink)]"
+                          />
+                          <span>{lbl}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* GST Slab Filter */}
+                  <div className="border-t border-[var(--line)] pt-3.5">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+                      GST rate
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setGstFilter("all")}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                          gstFilter === "all"
+                            ? "border-[var(--ink)] bg-[var(--ink)] text-white"
+                            : "border-[var(--line)] bg-white text-[var(--soft)] hover:text-[var(--ink)]"
+                        }`}
+                      >
+                        All
+                      </button>
+                      {gstSlabs.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setGstFilter(String(g))}
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold tabular-nums cursor-pointer ${
+                            gstFilter === String(g)
+                              ? "border-[var(--ink)] bg-[var(--ink)] text-white"
+                              : "border-[var(--line)] bg-white text-[var(--soft)] hover:text-[var(--ink)]"
+                          }`}
+                        >
+                          {g}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </aside>
+
+                {/* Right Results Area */}
+                <div className="min-w-0">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 text-sm shadow-[var(--shadow-card)]">
+                    <span className="text-[var(--soft)]">
+                      <b className="font-semibold text-[var(--ink)] tabular-nums">
+                        {list.length}
+                      </b>{" "}
+                      item{list.length === 1 ? "" : "s"}
+                      {catFilter ? ` in ${getCategory(catFilter).name}` : " grouped by category"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearAllFilters}
+                          className="rounded-lg border border-[var(--line)] px-2.5 py-1 text-xs font-semibold text-[var(--link)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <select
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                        aria-label="Sort materials"
+                        className="h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink)] cursor-pointer"
+                      >
+                        <option value="cat">Sort: Category wise</option>
+                        <option value="price-asc">Price: Low to high</option>
+                        <option value="price-desc">Price: High to low</option>
+                        <option value="name">Name: A to Z</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {list.length === 0 ? (
+                    <div className="rounded-2xl border border-[var(--line)] bg-white p-8 text-center">
+                      <p className="text-sm text-[var(--soft)]">
+                        No materials match your selected filters.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="mt-3 rounded-lg bg-[var(--ink)] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Reset filters
+                      </button>
+                    </div>
+                  ) : groupedCategories ? (
+                    <div className="grid gap-7">
+                      {groupedCategories.map(({ cat, items }) => (
+                        <div key={cat.id}>
+                          <div className="mb-3 flex items-center justify-between border-b border-[var(--line)] pb-2">
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                style={{ backgroundColor: cat.color }}
+                                className="h-3 w-3 rounded-full"
+                              />
+                              <h2 className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-[19px]">
+                                {cat.name}
+                              </h2>
+                              <span className="rounded-full bg-[var(--lavender-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
+                                {items.length}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setCatFilter(cat.id)}
+                              className="text-xs font-semibold text-[var(--link)] hover:underline cursor-pointer"
+                            >
+                              View only
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3">
+                            {items.map((m, idx) => renderProductCard(m, idx))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div
+                      key={`${catFilter}-${sortBy}-${stockFilter}-${gstFilter}-${priceFilter}`}
+                      className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3"
+                    >
+                      {list.map((m, idx) => renderProductCard(m, idx))}
+                    </div>
+                  )}
+                </div>
+              </div>
             );
           })()}
         </div>
