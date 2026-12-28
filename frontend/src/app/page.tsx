@@ -10,12 +10,17 @@ import { OutlabPortal } from "@/components/outlab/OutlabPortal";
 import { Toast } from "@/components/SharedUI";
 
 function VMartAppShell() {
-  const { user } = useVMart();
+  const { user, activeTab } = useVMart();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+  }, [mounted, user?.role, user?.id, activeTab]);
 
   if (!mounted) {
     return <div className="min-h-screen bg-[var(--bg)]" />;
