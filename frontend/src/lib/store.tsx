@@ -243,22 +243,30 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const completeSignIn = (data: { user: { role: string; labId?: string | null; outlabId?: string | null } }) => {
+    const role = mapApiRole(data.user.role);
+    const entityId =
+      role === "admin"
+        ? ""
+        : role === "client"
+        ? data.user.labId || ""
+        : data.user.outlabId || "";
+    setApiConnected(true);
+    setUser({ role, id: entityId });
+    setCart({});
+    if (role === "admin") setActiveTab("overview");
+    else if (role === "client") setActiveTab("shop");
+    else setActiveTab("samples");
+    // Fire role data fetch non-blocking so login transition is instant
+    void syncRoleDataFromApi(role, entityId).catch((e: any) => {
+      showToast(e?.message || "Signed in, but failed to load live data.");
+    });
+  };
+
   const signInWithApi = async (userCode: string, password: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       const data = await apiLogin(userCode, password);
-      const role = mapApiRole(data.user.role);
-      const entityId = role === "admin" ? "" : role === "client" ? (data.user.labId || "") : (data.user.outlabId || "");
-      setApiConnected(true);
-      setUser({ role, id: entityId });
-      setCart({});
-      if (role === "admin") setActiveTab("overview");
-      else if (role === "client") setActiveTab("shop");
-      else setActiveTab("samples");
-      try {
-        await syncRoleDataFromApi(role, entityId);
-      } catch (e: any) {
-        showToast(e?.message || "Signed in, but failed to load live data.");
-      }
+      completeSignIn(data);
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: e?.message || "Could not reach API server." };
@@ -268,19 +276,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   const verifyOtpWithApi = async (userCode: string, otpCode: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       const data = await apiVerifyOtp(userCode, otpCode);
-      const role = mapApiRole(data.user.role);
-      const entityId = role === "admin" ? "" : role === "client" ? (data.user.labId || "") : (data.user.outlabId || "");
-      setApiConnected(true);
-      setUser({ role, id: entityId });
-      setCart({});
-      if (role === "admin") setActiveTab("overview");
-      else if (role === "client") setActiveTab("shop");
-      else setActiveTab("samples");
-      try {
-        await syncRoleDataFromApi(role, entityId);
-      } catch (e: any) {
-        showToast(e?.message || "Signed in, but failed to load live data.");
-      }
+      completeSignIn(data);
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: e?.message || "OTP verification failed." };

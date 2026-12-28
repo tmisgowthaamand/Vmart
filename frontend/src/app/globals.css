@@ -35,6 +35,41 @@
   box-sizing: border-box;
 }
 
+/* Exact UX Pilot arrow cursor — zero SVG blur filters, zero wildcard * lag */
+@media (pointer: fine) {
+  html,
+  body {
+    cursor: url("/cursors/default.svg") 2 2, auto;
+    scroll-behavior: smooth;
+  }
+
+  a,
+  button:not(:disabled),
+  select,
+  summary,
+  [role="button"],
+  label:has(input[type="radio"]),
+  label:has(input[type="checkbox"]),
+  .cursor-pointer {
+    cursor: url("/cursors/default.svg") 2 2, auto;
+  }
+
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="tel"],
+  textarea {
+    cursor: text;
+  }
+
+  button:disabled,
+  .cursor-not-allowed {
+    cursor: not-allowed;
+  }
+}
+
 html,
 body {
   margin: 0;
