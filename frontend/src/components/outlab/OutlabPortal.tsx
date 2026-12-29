@@ -271,13 +271,13 @@ export function OutlabPortal() {
                         key={sample.sid}
                         className="border-b border-[var(--line)]"
                       >
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Sample" className="py-2.5 pr-3 whitespace-nowrap">
                           <b className="block">{sample.sid}</b>
                           <small className="block text-[var(--soft)]">
                             {formatDate(order.on)}
                           </small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Patient" className="py-2.5 pr-3">
                           <b className="block whitespace-nowrap text-[var(--ink)]">{order.pat.n}</b>
                           <small className="block whitespace-nowrap text-[var(--soft)]">
                             {order.pat.age}, {order.pat.sex}
@@ -291,17 +291,17 @@ export function OutlabPortal() {
                             Ref {order.pat.ref}
                           </small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Test" className="py-2.5 pr-3">
                           {sample.n}
                           <br />
                           <small className="text-[var(--soft)]">
                             {sample.sm}
                           </small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Sent by" className="py-2.5 pr-3">
                           {lab ? `${lab.n}, ${lab.city}` : order.lab}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Status" className="py-2.5 pr-3">
                           {sample.s < 0 ? (
                             <div>
                               <span className="rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold text-[var(--bad)]">
@@ -341,7 +341,7 @@ export function OutlabPortal() {
                             </select>
                           )}
                         </td>
-                        <td className="py-2.5">
+                        <td data-label="Report" className="py-2.5">
                           {sample.s < 0 ? null : sample.s === 4 ? (
                             <div className="flex flex-wrap gap-1.5">
                               <button
@@ -511,15 +511,15 @@ export function OutlabPortal() {
                   )
                   .map((t) => (
                     <tr key={t.id} className="border-b border-[var(--line)]">
-                      <td className="py-2.5 pr-3 font-bold">{t.n}</td>
-                      <td className="py-2.5 pr-3">{t.d}</td>
-                      <td className="py-2.5 pr-3">{t.sm}</td>
-                      <td className="py-2.5 pr-3">
+                      <td data-label="Test" className="py-2.5 pr-3 font-bold">{t.n}</td>
+                      <td data-label="Department" className="py-2.5 pr-3">{t.d}</td>
+                      <td data-label="Sample" className="py-2.5 pr-3">{t.sm}</td>
+                      <td data-label="Report in" className="py-2.5 pr-3">
                         {t.days} {t.days === 1 ? "day" : "days"}
                       </td>
-                      <td className="py-2.5 pr-3">{inr(t.c)}</td>
-                      <td className="py-2.5 pr-3">{t.g}%</td>
-                      <td className="py-2.5 pr-3">
+                      <td data-label="Your rate" className="py-2.5 pr-3">{inr(t.c)}</td>
+                      <td data-label="GST" className="py-2.5 pr-3">{t.g}%</td>
+                      <td data-label="Status" className="py-2.5 pr-3">
                         {t.p == null ? (
                           <span className="rounded bg-[var(--sun)] px-2 py-0.5 text-xs font-bold text-[var(--onsun)]">
                             Waiting for AVMLabs
@@ -534,7 +534,7 @@ export function OutlabPortal() {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5">
+                      <td data-label="Action" className="py-2.5">
                         <div className="flex gap-1.5">
                           <button
                             type="button"

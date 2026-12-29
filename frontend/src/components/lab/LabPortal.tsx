@@ -1515,16 +1515,16 @@ export function LabPortal() {
                                 key={o.id}
                                 className="border-b border-[var(--line)]"
                               >
-                                <td className="py-2.5 pr-3 whitespace-nowrap">
+                                <td data-label="Invoice" className="py-2.5 pr-3 whitespace-nowrap">
                                   <b className="block">INV-{o.id}</b>
                                   <small className="block text-[var(--soft)]">
                                     {formatDate(o.on)}
                                   </small>
                                 </td>
-                                <td className="py-2.5 pr-3 whitespace-nowrap font-bold">
+                                <td data-label="Amount" className="py-2.5 pr-3 whitespace-nowrap font-bold">
                                   {inr(getOrderTotals(o).total)}
                                 </td>
-                                <td className="py-2.5 pr-3">
+                                <td data-label="Payment" className="py-2.5 pr-3">
                                   <span
                                     className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
                                       o.paid ? "" : "text-[var(--bad)]"
@@ -1538,7 +1538,7 @@ export function LabPortal() {
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-2.5">
+                                <td data-label="Action" className="py-2.5">
                                   <div className="flex flex-wrap gap-1.5">
                                     <button
                                       type="button"

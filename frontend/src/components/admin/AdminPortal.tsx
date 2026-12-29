@@ -328,12 +328,12 @@ export function AdminPortal() {
                       const ol = getOutlab(t.ol);
                       return (
                         <tr key={t.id}>
-                          <td className="font-semibold text-[var(--ink)]">{t.n}</td>
-                          <td className="whitespace-nowrap">
+                          <td data-label="Test" className="font-semibold text-[var(--ink)]">{t.n}</td>
+                          <td data-label="Outlab" className="whitespace-nowrap">
                             {ol?.n}, {ol?.city}
                           </td>
-                          <td className="whitespace-nowrap font-semibold">{inr(t.c)}</td>
-                          <td>
+                          <td data-label="Outlab rate" className="whitespace-nowrap font-semibold">{inr(t.c)}</td>
+                          <td data-label="Action">
                             <button
                               type="button"
                               onClick={() => {
@@ -374,9 +374,9 @@ export function AdminPortal() {
                     .sort((a, b) => a.st - b.st)
                     .map((m) => (
                       <tr key={m.id} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3 font-semibold">{m.n}</td>
-                        <td className="py-2.5 pr-3 text-[var(--bad)] font-bold">{m.st}</td>
-                        <td className="py-2.5">
+                        <td data-label="Material" className="py-2.5 pr-3 font-semibold">{m.n}</td>
+                        <td data-label="Stock" className="py-2.5 pr-3 text-[var(--bad)] font-bold">{m.st}</td>
+                        <td data-label="Action" className="py-2.5">
                           <button
                             type="button"
                             onClick={() => openMaterialForm(m)}
@@ -721,7 +721,7 @@ export function AdminPortal() {
                           <tbody>
                             {items.map((m) => (
                               <tr key={m.id}>
-                                <td>
+                                <td data-label="Photo">
                                   <MaterialThumb
                                     materialId={m.id}
                                     categoryId={m.c}
@@ -729,7 +729,7 @@ export function AdminPortal() {
                                     label={m.n}
                                   />
                                 </td>
-                                <td>
+                                <td data-label="Material">
                                   <b className="block whitespace-nowrap text-[var(--ink)]">
                                     {m.n}
                                   </b>
@@ -737,13 +737,13 @@ export function AdminPortal() {
                                     {m.id} · {m.pk}
                                   </small>
                                 </td>
-                                <td className="whitespace-nowrap tabular-nums">
+                                <td data-label="HSN, GST" className="whitespace-nowrap tabular-nums">
                                   {m.hsn || "No HSN"}, {m.g}%
                                 </td>
-                                <td className="whitespace-nowrap font-semibold tabular-nums">
+                                <td data-label="Price" className="whitespace-nowrap font-semibold tabular-nums">
                                   {inr(m.p)}
                                 </td>
-                                <td>
+                                <td data-label="Stock">
                                   <span
                                     className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
                                       m.st === 0
@@ -756,7 +756,7 @@ export function AdminPortal() {
                                     {m.st}
                                   </span>
                                 </td>
-                                <td>
+                                <td data-label="Status">
                                   <span
                                     className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                       m.on
@@ -767,7 +767,7 @@ export function AdminPortal() {
                                     {m.on ? "Active" : "Hidden"}
                                   </span>
                                 </td>
-                                <td>
+                                <td data-label="Action">
                                   <div className="flex gap-2">
                                     <button
                                       type="button"
@@ -891,22 +891,22 @@ export function AdminPortal() {
                     const t = getOrderTotals(o);
                     return (
                       <tr key={o.id} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Order" className="py-2.5 pr-3 whitespace-nowrap">
                           <b className="block">{o.id}</b>
                           <small className="block text-[var(--soft)]">{formatDate(o.on)}</small>
                         </td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Lab" className="py-2.5 pr-3 whitespace-nowrap">
                           {l?.n}, {l?.city}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Materials" className="py-2.5 pr-3">
                           {o.it.map((i) => (
                             <div key={i.id}>
                               {i.q} × {i.n}
                             </div>
                           ))}
                         </td>
-                        <td className="py-2.5 pr-3 font-bold">{inr(t.total)}</td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Total" className="py-2.5 pr-3 font-bold">{inr(t.total)}</td>
+                        <td data-label="Payment" className="py-2.5 pr-3">
                           <span
                             className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
                               o.paid ? "" : "text-[var(--bad)]"
@@ -915,8 +915,8 @@ export function AdminPortal() {
                             {o.paid ? "Paid" : "Payment due"}
                           </span>
                         </td>
-                        <td className="py-2.5 pr-3">{ORDER_STATUSES[o.s]}</td>
-                        <td className="py-2.5">
+                        <td data-label="Status" className="py-2.5 pr-3">{ORDER_STATUSES[o.s]}</td>
+                        <td data-label="Action" className="py-2.5">
                           <div className="flex flex-wrap gap-1.5">
                             {o.s < 4 && (
                               <button
@@ -1071,28 +1071,28 @@ export function AdminPortal() {
                     const ol = getOutlab(t.ol);
                     return (
                       <tr key={t.id} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Test" className="py-2.5 pr-3">
                           <b>{t.n}</b>
                           <br />
                           <small className="text-[var(--soft)]">{t.sm}</small>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Outlab" className="py-2.5 pr-3">
                           {ol?.n}, {ol?.city}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="SAC / GST" className="py-2.5 pr-3">
                           {t.sac}, {t.g}%
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Report in" className="py-2.5 pr-3">
                           {t.days} {t.days === 1 ? "day" : "days"}
                         </td>
-                        <td className="py-2.5 pr-3">{inr(t.c)}</td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Outlab rate" className="py-2.5 pr-3">{inr(t.c)}</td>
+                        <td data-label="Lab price" className="py-2.5 pr-3">
                           {t.p == null ? "Not set" : inr(t.p)}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Margin" className="py-2.5 pr-3">
                           {t.p == null ? "—" : inr(t.p - t.c)}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td data-label="Status" className="py-2.5 pr-3">
                           {t.p == null ? (
                             <span className="rounded bg-[var(--sun)] px-2 py-0.5 text-xs font-bold text-[var(--onsun)]">
                               Needs price
@@ -1107,7 +1107,7 @@ export function AdminPortal() {
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5">
+                        <td data-label="Action" className="py-2.5">
                           <div className="flex gap-1.5">
                             {t.p == null ? (
                               <button
@@ -1258,23 +1258,23 @@ export function AdminPortal() {
                     const o = getOutlab(sample.ol);
                     return (
                       <tr key={sample.sid} className="border-b border-[var(--line)]">
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Sample" className="py-2.5 pr-3 whitespace-nowrap">
                           <b className="block">{sample.sid}</b>
                           <small className="block text-[var(--soft)]">
                             {order.id} · {formatDate(order.on)}
                           </small>
                         </td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Lab" className="py-2.5 pr-3 whitespace-nowrap">
                           {l?.n}, {l?.city}
                         </td>
-                        <td className="py-2.5 pr-3">{sample.n}</td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <td data-label="Test/service" className="py-2.5 pr-3">{sample.n}</td>
+                        <td data-label="Outlab" className="py-2.5 pr-3 whitespace-nowrap">
                           {o?.n}, {o?.city}
                         </td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.p)}</td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.c)}</td>
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{getSampleStatusLabel(sample)}</td>
-                        <td className="py-2.5">
+                        <td data-label="Lab price" className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.p)}</td>
+                        <td data-label="Outlab rate" className="py-2.5 pr-3 whitespace-nowrap">{inr(sample.c)}</td>
+                        <td data-label="Status" className="py-2.5 pr-3 whitespace-nowrap">{getSampleStatusLabel(sample)}</td>
+                        <td data-label="Action" className="py-2.5">
                           <button
                             type="button"
                             onClick={() => setViewOrder(order)}
@@ -1381,21 +1381,21 @@ export function AdminPortal() {
                   )
                   .map((l) => (
                     <tr key={l.id} className="border-b border-[var(--line)]">
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <td data-label="Lab" className="py-2.5 pr-3 whitespace-nowrap">
                         <b className="block">{l.n}</b>
                         <small className="block text-[var(--soft)]">
                           {l.code} · {l.city} ({l.state})
                         </small>
                       </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <td data-label="Source" className="py-2.5 pr-3 whitespace-nowrap">
                         {l.src === "b2b" ? "AVMLabs B2B client" : "Added by Admin"}
                       </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{l.gst || "Not given"}</td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <td data-label="GSTIN" className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{l.gst || "Not given"}</td>
+                      <td data-label="Credit limit" className="py-2.5 pr-3 whitespace-nowrap">
                         {l.lim ? inr(l.lim) : "Pay now only"}
                       </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">{inr(getLabDue(l.id))}</td>
-                      <td className="py-2.5 pr-3">
+                      <td data-label="Due" className="py-2.5 pr-3 whitespace-nowrap">{inr(getLabDue(l.id))}</td>
+                      <td data-label="Status" className="py-2.5 pr-3">
                         <span
                           className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
                             l.on ? "" : "text-[var(--bad)]"
@@ -1404,7 +1404,7 @@ export function AdminPortal() {
                           {l.on ? "Active" : "Inactive"}
                         </span>
                       </td>
-                      <td className="py-2.5">
+                      <td data-label="Action" className="py-2.5">
                         <div className="flex gap-1.5">
                           <button
                             type="button"
@@ -1494,17 +1494,17 @@ export function AdminPortal() {
                     .reduce((a, z) => a + z.sample.c, 0);
                   return (
                     <tr key={o.id} className="border-b border-[var(--line)]">
-                      <td className="py-2.5 pr-3">
+                      <td data-label="Outlab" className="py-2.5 pr-3">
                         <b>{o.n}</b>
                         <br />
                         <small className="text-[var(--soft)]">
                           {o.city}, {o.state}
                         </small>
                       </td>
-                      <td className="py-2.5 pr-3">{o.ac}</td>
-                      <td className="py-2.5 pr-3">{liveCount} live</td>
-                      <td className="py-2.5 pr-3">{inr(payable)}</td>
-                      <td className="py-2.5 pr-3">
+                      <td data-label="Accreditation" className="py-2.5 pr-3">{o.ac}</td>
+                      <td data-label="Tests" className="py-2.5 pr-3">{liveCount} live</td>
+                      <td data-label="Payable" className="py-2.5 pr-3">{inr(payable)}</td>
+                      <td data-label="Status" className="py-2.5 pr-3">
                         <span
                           className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
                             o.on ? "" : "text-[var(--bad)]"
@@ -1513,7 +1513,7 @@ export function AdminPortal() {
                           {o.on ? "Active" : "Inactive"}
                         </span>
                       </td>
-                      <td className="py-2.5">
+                      <td data-label="Action" className="py-2.5">
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             type="button"

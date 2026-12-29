@@ -490,7 +490,7 @@ textarea:focus {
   border-radius: 999px;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .vmart-table {
     font-size: 0.875rem;
   }
@@ -500,6 +500,124 @@ textarea:focus {
   }
   .vmart-table td {
     padding: 14px 16px;
+  }
+}
+
+/* Mobile, Tablet & iPad (< 1024px): Stack every table row into a crisp card
+   so zero columns or right-side actions are ever cut off off-screen. */
+@media (max-width: 1023px) {
+  .vmart-table-wrap {
+    overflow-x: visible;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .vmart-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    font-size: 0.875rem;
+  }
+
+  .vmart-table thead {
+    display: none;
+  }
+
+  .vmart-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .vmart-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow-card);
+    min-width: 0;
+  }
+
+  .vmart-table tbody tr:hover {
+    background: var(--surface);
+  }
+
+  .vmart-table tbody tr:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .vmart-table td,
+  .vmart-table td:first-child {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    width: 100%;
+    padding: 7px 0;
+    border-bottom: 1px solid #f2eff7;
+    text-align: right;
+    white-space: normal !important;
+    word-break: break-word;
+  }
+
+  .vmart-table td:empty {
+    display: none;
+  }
+
+  .vmart-table td:last-child {
+    border-bottom: 0;
+    padding-top: 10px;
+    padding-bottom: 2px;
+    align-items: center;
+  }
+
+  .vmart-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 44%;
+    font-family: var(--font-display);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--soft);
+    text-align: left;
+    padding-top: 2px;
+  }
+
+  .vmart-table td:not([data-label])::before {
+    display: none;
+  }
+
+  .vmart-table td > b,
+  .vmart-table td > small,
+  .vmart-table td > div {
+    min-width: 0;
+  }
+
+  .vmart-table td > .flex {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .vmart-table td button,
+  .vmart-table td select,
+  .vmart-table td a {
+    white-space: nowrap;
+    min-height: 40px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .vmart-table tbody {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
 }
 
