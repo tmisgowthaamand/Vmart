@@ -264,17 +264,20 @@ app.Use(async (ctx, next) =>
         sw.Stop();
         var userRole = ctx.User?.FindFirstValue(ClaimTypes.Role) ?? "Anon";
         var userId = ctx.User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "-";
+        var path = ctx.Request.Path.Value ?? string.Empty;
+        var isApi = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase);
         var level = ctx.Response.StatusCode >= 500
             ? Microsoft.Extensions.Logging.LogLevel.Error
-            : ctx.Response.StatusCode >= 400
+            : ctx.Response.StatusCode >= 400 && (isApi || ctx.Response.StatusCode != 404)
                 ? Microsoft.Extensions.Logging.LogLevel.Warning
                 : Microsoft.Extensions.Logging.LogLevel.Information;
         app.Logger.Log(level, "API {Method} {Path} -> {StatusCode} ({ElapsedMs}ms) [{Role}:{UserId}]",
-            ctx.Request.Method, ctx.Request.Path.Value, ctx.Response.StatusCode, sw.ElapsedMilliseconds, userRole, userId);
+            ctx.Request.Method, path, ctx.Response.StatusCode, sw.ElapsedMilliseconds, userRole, userId);
     }
 });
 
 app.MapHealthChecks("/health");
+app.MapGet("/favicon.ico", () => Microsoft.AspNetCore.Http.Results.NoContent());
 app.MapGet("/", () => Microsoft.AspNetCore.Http.Results.Ok(new
 {
     service = "VMart API",
