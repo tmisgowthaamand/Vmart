@@ -699,7 +699,10 @@ export function AdminPortal() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => toggleMaterial(m.id)}
+                                onClick={() => {
+                                  if (m.on && !window.confirm(`Hide "${m.n}" (${m.id}) from the active catalog?`)) return;
+                                  toggleMaterial(m.id);
+                                }}
                                 className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--line)] text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
                               >
                                 {m.on ? "Hide" : "Show"}
@@ -782,7 +785,10 @@ export function AdminPortal() {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => toggleMaterial(m.id)}
+                                      onClick={() => {
+                                        if (m.on && !window.confirm(`Hide "${m.n}" (${m.id}) from the active catalog?`)) return;
+                                        toggleMaterial(m.id);
+                                      }}
                                       className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
                                     >
                                       {m.on ? "Hide" : "Show"}
