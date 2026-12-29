@@ -278,7 +278,7 @@ app.Use(async (ctx, next) =>
 
 app.MapHealthChecks("/health");
 app.MapGet("/favicon.ico", () => Microsoft.AspNetCore.Http.Results.NoContent());
-app.MapGet("/", () => Microsoft.AspNetCore.Http.Results.Ok(new
+app.MapMethods("/", new[] { "GET", "HEAD" }, () => Microsoft.AspNetCore.Http.Results.Ok(new
 {
     service = "VMart API",
     version = "v1",
