@@ -433,9 +433,9 @@ textarea:focus {
 
 .vmart-table {
   width: 100%;
-  min-width: 720px;
+  min-width: 0;
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -446,12 +446,12 @@ textarea:focus {
 }
 
 .vmart-table th {
-  padding: 11px 12px;
+  padding: 8px 6px;
   font-family: var(--font-display);
-  font-size: 0.68rem;
+  font-size: 0.58rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   color: var(--soft);
   white-space: nowrap;
 }
@@ -470,10 +470,11 @@ textarea:focus {
 }
 
 .vmart-table td {
-  padding: 11px 12px;
+  padding: 7px 6px;
   vertical-align: middle;
-  line-height: 1.4;
-  overflow-wrap: break-word;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .vmart-table td button,
@@ -482,49 +483,93 @@ textarea:focus {
   white-space: nowrap;
 }
 
+/* Mobile & small tablet (< 768px): Compact desktop-style columns so
+   HSN/GST, Price, Stock, Status, and Action/Edit stay visible on screen */
+@media (max-width: 767px) {
+  .vmart-table-wrap {
+    border-radius: 12px;
+  }
+
+  .vmart-table th {
+    padding: 7px 5px;
+    font-size: 0.56rem;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .vmart-table td {
+    padding: 6px 5px;
+    font-size: 0.68rem;
+    white-space: normal !important;
+  }
+
+  .vmart-table td b,
+  .vmart-table td small,
+  .vmart-table td span {
+    white-space: normal !important;
+  }
+
+  .vmart-table td > button[aria-label^="View photo"],
+  .vmart-table td > button[aria-label="View material photo"] {
+    width: 38px !important;
+    height: 38px !important;
+    padding: 2px !important;
+    border-radius: 8px !important;
+  }
+
+  .vmart-table td img {
+    width: 32px !important;
+    height: 32px !important;
+    object-fit: contain;
+  }
+
+  .vmart-table td button {
+    padding: 4px 7px !important;
+    font-size: 0.64rem !important;
+    min-height: 28px !important;
+    border-radius: 6px !important;
+  }
+
+  .vmart-table td select {
+    padding: 3px 5px !important;
+    font-size: 0.68rem !important;
+    min-height: 30px !important;
+  }
+
+  .vmart-table td > .flex {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+}
+
 .vmart-table-wrap::-webkit-scrollbar {
-  height: 8px;
+  height: 7px;
   display: block;
 }
 .vmart-table-wrap::-webkit-scrollbar-track {
   background: #f1eef7;
-  border-radius: 0 0 16px 16px;
+  border-radius: 0 0 12px 12px;
 }
 .vmart-table-wrap::-webkit-scrollbar-thumb {
   background: #9e91bf;
   border-radius: 999px;
-  border: 1px solid #f1eef7;
 }
 .vmart-table-wrap::-webkit-scrollbar-thumb:hover {
   background: #6d58a3;
 }
 
-@media (max-width: 1023px) {
-  .vmart-table-wrap::after {
-    content: "Swipe left/right to view all columns →";
-    display: block;
-    position: sticky;
-    left: 0;
-    padding: 7px 12px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--soft);
-    background: #faf9fc;
-    border-top: 1px solid var(--line);
-    text-align: center;
-  }
-}
-
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .vmart-table {
-    font-size: 0.875rem;
+    font-size: 0.85rem;
   }
   .vmart-table th {
-    padding: 13px 16px;
-    font-size: 0.72rem;
+    padding: 12px 14px;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
   }
   .vmart-table td {
-    padding: 14px 16px;
+    padding: 13px 14px;
   }
 }
 
