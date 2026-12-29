@@ -221,10 +221,10 @@ export function LabPortal() {
                     size="l"
                     label={m.n}
                   />
-                  <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
+                  <h3 className="break-words text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
                     {m.n}
                   </h3>
-                  <span className="truncate text-[11.5px] text-[var(--soft)] tabular-nums sm:text-[12.5px]">
+                  <span className="break-words text-[11.5px] text-[var(--soft)] tabular-nums sm:text-[12.5px]">
                     {m.id} · {m.pk}
                   </span>
                   <div>
@@ -256,7 +256,8 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => updateCart(m.id, -1)}
-                          className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
+                          aria-label={`Decrease quantity of ${m.n}`}
+                          className="min-h-[44px] rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
                         >
                           −
                         </button>
@@ -266,7 +267,8 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => updateCart(m.id, 1)}
-                          className="h-9 rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer sm:h-10"
+                          aria-label={`Increase quantity of ${m.n}`}
+                          className="min-h-[44px] rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
                         >
                           +
                         </button>
@@ -1515,16 +1517,16 @@ export function LabPortal() {
                                 key={o.id}
                                 className="border-b border-[var(--line)]"
                               >
-                                <td className="py-2.5 pr-3 whitespace-nowrap">
+                                <td className="vmart-card-head py-2.5 pr-3">
                                   <b className="block">INV-{o.id}</b>
                                   <small className="block text-[var(--soft)]">
                                     {formatDate(o.on)}
                                   </small>
                                 </td>
-                                <td className="py-2.5 pr-3 whitespace-nowrap font-bold">
+                                <td data-label="Amount (incl. GST)" className="py-2.5 pr-3 font-bold">
                                   {inr(getOrderTotals(o).total)}
                                 </td>
-                                <td className="py-2.5 pr-3">
+                                <td data-label="Payment" className="py-2.5 pr-3">
                                   <span
                                     className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
                                       o.paid ? "" : "text-[var(--bad)]"
@@ -1538,7 +1540,7 @@ export function LabPortal() {
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-2.5">
+                                <td className="vmart-card-actions py-2.5">
                                   <div className="flex flex-wrap gap-1.5">
                                     <button
                                       type="button"

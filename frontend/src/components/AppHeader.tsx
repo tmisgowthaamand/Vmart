@@ -74,9 +74,9 @@ export function AppHeader() {
             <button
               type="button"
               onClick={() => signOut()}
-              className="vmart-btn-tap inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--line-strong)] bg-white px-3 text-xs font-semibold text-[var(--ink)] hover:border-[var(--bad)]/50 hover:bg-red-50 hover:text-[var(--bad)] cursor-pointer"
+              className="vmart-btn-tap inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--line-strong)] bg-white px-3.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--bad)]/50 hover:bg-red-50 hover:text-[var(--bad)] cursor-pointer"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4" />
               <span className="hidden min-[400px]:inline">Sign out</span>
             </button>
           </div>
@@ -84,7 +84,7 @@ export function AppHeader() {
 
         <nav
           aria-label="Main"
-          className="no-scrollbar flex gap-1.5 overflow-x-auto pb-2.5 pt-0.5"
+          className="flex flex-wrap gap-1.5 pb-2.5 pt-0.5"
         >
           {navList.map((item) => {
             const isCurrent = activeTab === item.id;
@@ -95,7 +95,7 @@ export function AppHeader() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 aria-current={isCurrent ? "page" : undefined}
-                className={`vmart-btn-tap inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-[13px] cursor-pointer ${
+                className={`vmart-btn-tap inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-[13px] whitespace-nowrap cursor-pointer ${
                   isCurrent
                     ? "bg-[var(--ink)] font-semibold text-white shadow-xs"
                     : "font-medium text-[var(--soft)] hover:bg-[var(--lavender-soft)] hover:text-[var(--ink)]"
