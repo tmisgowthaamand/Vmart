@@ -189,7 +189,7 @@ export function LabPortal() {
                 if (priceFilter === "u1k" && m.p >= 1000) return false;
                 if (priceFilter === "1k10k" && (m.p < 1000 || m.p > 10000)) return false;
                 if (priceFilter === "o10k" && m.p <= 10000) return false;
-                if (!matchesQuery(m.n + getCategory(m.c).name + m.hsn, shopQ))
+                if (!matchesQuery(m.id + m.n + getCategory(m.c).name + m.hsn, shopQ))
                   return false;
                 return true;
               })
@@ -224,8 +224,8 @@ export function LabPortal() {
                   <h3 className="line-clamp-2 min-h-[2.6em] text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
                     {m.n}
                   </h3>
-                  <span className="truncate text-[11.5px] text-[var(--soft)] sm:text-[12.5px]">
-                    {m.pk}
+                  <span className="truncate text-[11.5px] text-[var(--soft)] tabular-nums sm:text-[12.5px]">
+                    {m.id} · {m.pk}
                   </span>
                   <div>
                     {m.st === 0 ? (
@@ -649,8 +649,8 @@ export function LabPortal() {
                         />
                         <div className="min-w-[200px] flex-1">
                           <h3 className="font-bold">{i.n}</h3>
-                          <span className="text-sm text-[var(--soft)]">
-                            {i.pk}, {inr(i.p)} + {i.g}% GST
+                          <span className="text-sm text-[var(--soft)] tabular-nums">
+                            {i.id} · {i.pk}, {inr(i.p)} + {i.g}% GST
                           </span>
                         </div>
                         <div className="flex items-center gap-1">
@@ -880,8 +880,8 @@ export function LabPortal() {
                                 photos={pics[i.id]}
                                 label={i.n}
                               />
-                              <span className="text-sm text-[var(--soft)]">
-                                {i.q} × {i.n}
+                              <span className="text-sm text-[var(--soft)] tabular-nums">
+                                {i.id} · {i.q} × {i.n}
                               </span>
                             </div>
                           );

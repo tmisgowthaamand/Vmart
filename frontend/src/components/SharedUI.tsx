@@ -7,15 +7,19 @@ import { resolveMaterialPhoto } from "@/lib/materialPhotos";
 import { useVMart } from "@/lib/store";
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   Beaker,
+  Boxes,
   ClipboardCheck,
   FileCheck2,
   FlaskConical,
   IndianRupee,
   Microscope,
   MonitorCheck,
+  PackageCheck,
+  PackageX,
   ShieldCheck,
   SlidersHorizontal,
   Snowflake,
@@ -119,16 +123,18 @@ export function MaterialThumb({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        e.preventDefault();
         setViewerOpen(false);
         triggerBackOnce();
       }
     };
     window.addEventListener("popstate", onPopState);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       unlockBodyScroll();
       window.removeEventListener("popstate", onPopState);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       if (!closedByPop && !backSent && window.history.state?.vmartPhotoViewer) {
         triggerBackOnce();
       }
@@ -228,6 +234,7 @@ export function MaterialThumb({
                 <span>Back</span>
               </button>
               <b className="min-w-0 truncate text-center font-[var(--font-display)] text-sm font-bold text-[var(--ink)] sm:text-base">
+                {materialId ? `${materialId} · ` : ""}
                 {label || "Material photo"}
               </b>
               <button
@@ -388,6 +395,34 @@ export function StatusStepper({
 
 function getKpiMeta(label: string, idx: number) {
   const l = label.toLowerCase();
+  if (l.includes("active item") || l.includes("total item")) {
+    return {
+      color: "#4c2a85",
+      bg: "#f3eafb",
+      icon: <Boxes className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />,
+    };
+  }
+  if (l.includes("in stock")) {
+    return {
+      color: "#2563eb",
+      bg: "#eff6ff",
+      icon: <PackageCheck className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />,
+    };
+  }
+  if (l.includes("out of stock")) {
+    return {
+      color: "#dc2626",
+      bg: "#fef2f2",
+      icon: <PackageX className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />,
+    };
+  }
+  if (l.includes("low stock")) {
+    return {
+      color: "#d97706",
+      bg: "#fef9e7",
+      icon: <AlertTriangle className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />,
+    };
+  }
   if (l.includes("approve") || l.includes("new")) {
     return {
       color: "#4c2a85",
@@ -475,13 +510,15 @@ export function KpiRow({
               <b className="block truncate font-[var(--font-display)] text-[clamp(19px,4.3vw,30px)] font-bold leading-none tracking-[-0.03em] text-[var(--ink)] tabular-nums">
                 {k.value}
               </b>
-              <ArrowUpRight
-                style={{ color: meta.color }}
-                className={`hidden h-4 w-4 shrink-0 sm:block ${
-                  k.active ? "opacity-100" : "opacity-60"
-                }`}
-                aria-hidden="true"
-              />
+              {isClickable && (
+                <ArrowUpRight
+                  style={{ color: meta.color }}
+                  className={`hidden h-4 w-4 shrink-0 sm:block ${
+                    k.active ? "opacity-100" : "opacity-60"
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
             </div>
           </>
         );

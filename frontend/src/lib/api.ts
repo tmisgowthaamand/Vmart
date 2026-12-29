@@ -11,6 +11,8 @@ function normalizeApiBaseUrl(raw?: string): string {
 export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 const TOKEN_KEY = "vmart_access_token";
+const REFRESH_KEY = "vmart_refresh_token";
+const REQUEST_TIMEOUT_MS = 30000;
 
 let unauthorizedHandler: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null) {
@@ -22,10 +24,57 @@ export function getAccessToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
 }
 
+export function getRefreshToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return sessionStorage.getItem(REFRESH_KEY);
+}
+
 export function setAccessToken(token: string | null) {
   if (typeof window === "undefined") return;
   if (token) sessionStorage.setItem(TOKEN_KEY, token);
-  else sessionStorage.removeItem(TOKEN_KEY);
+  else {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(REFRESH_KEY);
+  }
+}
+
+export function setTokens(accessToken: string, refreshToken?: string | null) {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(TOKEN_KEY, accessToken);
+  if (refreshToken) sessionStorage.setItem(REFRESH_KEY, refreshToken);
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  const rt = getRefreshToken();
+  if (!rt) return null;
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: rt }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const data = (await res.json()) as ApiLoginResponse;
+      if (!data?.accessToken) return null;
+      setTokens(data.accessToken, data.refreshToken);
+      return data.accessToken;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
 }
 
 export function mapApiRole(apiRole: string): UserRole {
@@ -37,7 +86,8 @@ export function mapApiRole(apiRole: string): UserRole {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  isRetry = false
 ): Promise<T> {
   const token = getAccessToken();
   const headers: Record<string, string> = {
@@ -51,14 +101,28 @@ export async function apiRequest<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    cache: "no-store",
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      cache: "no-store",
+      signal: options.signal ?? controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
     if (res.status === 401 && token && !path.startsWith("/auth/")) {
+      if (!isRetry && getRefreshToken()) {
+        const nextToken = await refreshAccessToken();
+        if (nextToken) {
+          return apiRequest<T>(path, options, true);
+        }
+      }
       setAccessToken(null);
       unauthorizedHandler?.();
     }
@@ -99,7 +163,7 @@ export async function apiLogin(
     method: "POST",
     body: JSON.stringify({ userCode, password }),
   });
-  setAccessToken(data.accessToken);
+  setTokens(data.accessToken, data.refreshToken);
   return data;
 }
 
@@ -118,6 +182,6 @@ export async function apiVerifyOtp(
     method: "POST",
     body: JSON.stringify({ userCode, otpCode }),
   });
-  setAccessToken(data.accessToken);
+  setTokens(data.accessToken, data.refreshToken);
   return data;
 }

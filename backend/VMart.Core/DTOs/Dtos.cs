@@ -6,18 +6,18 @@ namespace VMart.Core.DTOs;
 
 // ---------- Auth ----------
 public record LoginRequest(
-    [Required] string UserCode,
-    [Required] string Password
+    [Required, MaxLength(128)] string UserCode,
+    [Required, MaxLength(128)] string Password
 );
 
-public record OtpSendRequest([Required] string UserCode);
+public record OtpSendRequest([Required, MaxLength(128)] string UserCode);
 
 public record OtpVerifyRequest(
-    [Required] string UserCode,
-    [Required] string OtpCode
+    [Required, MaxLength(128)] string UserCode,
+    [Required, MaxLength(12)] string OtpCode
 );
 
-public record RefreshRequest([Required] string RefreshToken);
+public record RefreshRequest([Required, MaxLength(256)] string RefreshToken);
 
 public record UserProfileDto(
     string Id,
@@ -385,7 +385,8 @@ public record InvoiceDto(
 );
 
 public record PaymentInitiateRequest(
-    [Required] List<string> OrderIds
+    [Required] List<string> OrderIds,
+    [MaxLength(40)] string? Method = null
 );
 
 public record PaymentInitiateResponse(

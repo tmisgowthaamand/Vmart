@@ -50,16 +50,18 @@ export function OrderDetailModal({
               return (
                 <div key={item.id} className="flex items-center gap-3 py-3">
                   <MaterialThumb
+                    materialId={item.id}
                     categoryId={mat?.c || "blood"}
                     photos={pics[item.id]}
+                    label={item.n}
                   />
-                  <div className="flex-1">
-                    <b className="block text-sm">{item.n}</b>
-                    <small className="text-xs text-[var(--soft)]">
-                      {item.q} × {inr(item.p)} + {item.g}% GST
+                  <div className="min-w-0 flex-1">
+                    <b className="block break-words text-sm">{item.n}</b>
+                    <small className="text-xs text-[var(--soft)] tabular-nums">
+                      {item.id} · {item.q} × {inr(item.p)} + {item.g}% GST
                     </small>
                   </div>
-                  <b>{inr(item.p * item.q)}</b>
+                  <b className="shrink-0 tabular-nums">{inr(item.p * item.q)}</b>
                 </div>
               );
             })}
@@ -86,9 +88,9 @@ export function OrderDetailModal({
               const ol = getOutlab(s.ol);
               return (
                 <div key={s.sid} className="py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <b className="text-sm">{s.n}</b>
-                    <b className="text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <b className="min-w-0 flex-1 break-words text-sm">{s.n}</b>
+                    <b className="shrink-0 text-sm tabular-nums">
                       {inr(s.p)} <small className="font-normal text-[var(--soft)]">+ {s.g}% GST</small>
                     </b>
                   </div>
@@ -113,7 +115,7 @@ export function OrderDetailModal({
                         onClick={() =>
                           downloadSampleReport(s, order, ol, reportFiles[s.sid])
                         }
-                        className="rounded-lg border border-[var(--main)] px-3 py-1.5 text-xs font-semibold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
+                        className="min-h-[38px] rounded-lg border border-[var(--main)] px-3.5 py-2 text-xs font-semibold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
                       >
                         Download report
                       </button>

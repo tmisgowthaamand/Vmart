@@ -325,7 +325,7 @@ public class SimpleInvoicePdfService : IInvoicePdfService
         {
             foreach (var it in matOrder.Items.Take(22))
             {
-                lines.Add((Cut($"{it.Name}, {it.PackSize}", 46), 40, y, 9, false, false));
+                lines.Add((Cut($"[{it.MaterialId}] {it.Name}, {it.PackSize}", 48), 40, y, 9, false, false));
                 lines.Add((it.HsnCode, 300, y, 9, false, false));
                 lines.Add((it.Quantity.ToString(), 360, y, 9, false, false));
                 lines.Add((Num(it.UnitPrice), 440, y, 9, false, true));

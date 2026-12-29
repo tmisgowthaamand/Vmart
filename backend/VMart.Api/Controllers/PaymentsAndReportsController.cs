@@ -55,6 +55,7 @@ public class PaymentsController : ControllerBase
             OrderIdsCsv = string.Join(",", foundIds),
             Amount = amount,
             GatewayOrderId = gwOrderId,
+            Method = string.IsNullOrWhiteSpace(req.Method) ? null : req.Method.Trim(),
             Status = "Created"
         };
         _db.Payments.Add(payment);
@@ -73,6 +74,7 @@ public class PaymentsController : ControllerBase
             return Unauthorized(new { message = "Invalid webhook signature." });
 
         await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM payments WHERE \"GatewayOrderId\" = {req.GatewayOrderId} FOR UPDATE");
         var payment = await _db.Payments.FirstOrDefaultAsync(p => p.GatewayOrderId == req.GatewayOrderId);
         if (payment == null) return NotFound();
         if (payment.Status == "Paid") return Ok(new { message = "Already confirmed." });
@@ -86,19 +88,22 @@ public class PaymentsController : ControllerBase
         }
 
         payment.GatewayPaymentId = req.GatewayPaymentId;
-        payment.Method = req.Method ?? "Online";
+        payment.Method = req.Method ?? payment.Method ?? "Online";
         payment.RawWebhookPayload = System.Text.Json.JsonSerializer.Serialize(req);
 
         if (string.Equals(req.Status, "paid", StringComparison.OrdinalIgnoreCase))
         {
-            payment.Status = "Paid";
-            payment.ConfirmedAtUtc = DateTime.UtcNow;
-            var ids = payment.OrderIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var ids = payment.OrderIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
             var matOrders = await _db.MaterialOrders.Where(o => ids.Contains(o.Id)).ToListAsync();
-            foreach (var o in matOrders) { o.Paid = true; o.PaymentMethod = payment.Method; }
-
             var testOrders = await _db.TestOrders.Where(o => ids.Contains(o.Id)).ToListAsync();
+            var currentTotal = TaxAndCsvHelpers.R2(matOrders.Where(o => !o.Paid).Sum(o => o.Total) + testOrders.Where(o => !o.Paid).Sum(o => o.Total));
+            if (currentTotal != payment.Amount)
+                return Conflict(new { message = "Order total changed since payment initiation. Flagged for reconciliation." });
+
+            payment.Status = "Paid";
+            payment.ConfirmedAtUtc = DateTime.UtcNow;
+            foreach (var o in matOrders) { o.Paid = true; o.PaymentMethod = payment.Method; }
             foreach (var o in testOrders) { o.Paid = true; o.PaymentMethod = payment.Method; }
 
             var invoices = await _db.Invoices.Where(i => ids.Contains(i.OrderId)).ToListAsync();

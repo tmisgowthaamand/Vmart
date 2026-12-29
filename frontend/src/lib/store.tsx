@@ -361,7 +361,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
           const savedId = id || res?.id || "";
           if (savedId) setPics((prev) => ({ ...prev, [savedId]: photos }));
           if (user) await syncRoleDataFromApi(user.role);
-          showToast("Saved to database");
+          showToast("Saved");
         })
         .catch((e) => showToast(e?.message || "Failed to save material"));
       return;
@@ -393,7 +393,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         { method: "POST", body: fd }
       );
       if (user) await syncRoleDataFromApi(user.role, user.id);
-      showToast(res.message || `${res.imported} materials imported to database`);
+      showToast(res.message || `${res.imported} materials imported`);
       return { imported: res.imported, skipped: res.skipped };
     } catch (e: any) {
       showToast(e?.message || "Failed to import materials CSV");
@@ -420,7 +420,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       req
         .then(async () => {
           if (user) await syncRoleDataFromApi(user.role);
-          showToast("Saved to database");
+          showToast("Saved");
         })
         .catch((e) => showToast(e?.message || "Failed to save lab"));
       return;
@@ -449,7 +449,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       req
         .then(async () => {
           if (user) await syncRoleDataFromApi(user.role);
-          showToast(id ? "Saved to database" : "Outlab added to database");
+          showToast(id ? "Saved" : "Outlab added");
         })
         .catch((e) => showToast(e?.message || "Failed to save outlab"));
       return targetId;
@@ -491,7 +491,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       apiRequest(path, { method: id ? "PUT" : "POST", body: JSON.stringify(payload) })
         .then(async () => {
           if (user) await syncRoleDataFromApi(user.role, user.id);
-          showToast("Saved to database");
+          showToast("Saved");
         })
         .catch((e) => showToast(e?.message || "Failed to save test"));
       return;
@@ -541,15 +541,14 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const path = isAdmin
-        ? `/admin/outlabs/${outlabId}/tests/import`
-        : `/outlab/my-tests/import`;
+      if (isAdmin) fd.append("outlabId", outlabId);
+      const path = isAdmin ? `/admin/tests/import` : `/outlab/my-tests/import`;
       const res = await apiRequest<{ imported: number; skipped: number; message?: string }>(
         path,
         { method: "POST", body: fd }
       );
       if (user) await syncRoleDataFromApi(user.role, user.id);
-      showToast(res.message || `${res.imported} tests imported to database`);
+      showToast(res.message || `${res.imported} tests imported`);
       return { imported: res.imported, skipped: res.skipped };
     } catch (e: any) {
       showToast(e?.message || "Failed to import tests CSV");
@@ -646,7 +645,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       await syncRoleDataFromApi("client", user.id);
       setCart({});
       setActiveTab("material-orders");
-      showToast(mode === "credit" ? `${created.id} placed on credit` : `${created.id} saved to database`);
+      showToast(mode === "credit" ? `${created.id} placed on credit` : `${created.id} placed`);
       return created.id;
     } catch (e: any) {
       showToast(e?.message || "Failed to place material order");
@@ -698,7 +697,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       });
       await syncRoleDataFromApi("client", user.id);
       setActiveTab("test-orders");
-      showToast(mode === "credit" ? `${created.id} placed on credit` : `${created.id} saved to database`);
+      showToast(mode === "credit" ? `${created.id} placed on credit` : `${created.id} placed`);
       return created.id;
     } catch (e: any) {
       showToast(e?.message || "Failed to place test order");
@@ -714,7 +713,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       apiRequest(path, { method: "POST" })
         .then(async () => {
           await syncRoleDataFromApi("client");
-          showToast(`${orderId} cancelled in database`);
+          showToast(`${orderId} cancelled`);
         })
         .catch((e) => showToast(e?.message || "Failed to cancel order"));
       return;
@@ -755,7 +754,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       })
         .then(async () => {
           await syncRoleDataFromApi("outlab", user?.id);
-          showToast(status < 0 ? `${sampleId}: Rejected` : `${sampleId} updated in database`);
+          showToast(status < 0 ? `${sampleId}: Rejected` : `${sampleId} updated`);
         })
         .catch((e) => showToast(e?.message || "Failed to update sample status"));
       return;
@@ -764,9 +763,6 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   };
 
   const uploadSampleReport = (sampleId: string, summary: string, file?: File) => {
-    if (file) {
-      setReportFiles((prev) => ({ ...prev, [sampleId]: file }));
-    }
     if (apiConnected) {
       const form = new FormData();
       form.append("resultSummary", summary.trim());
@@ -776,8 +772,11 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         body: form,
       })
         .then(async () => {
+          if (file) {
+            setReportFiles((prev) => ({ ...prev, [sampleId]: file }));
+          }
           await syncRoleDataFromApi("outlab", user?.id);
-          showToast(`Report uploaded for ${sampleId} (saved to DB)`);
+          showToast(`Report uploaded for ${sampleId}`);
         })
         .catch((e) => showToast(e?.message || "Failed to upload report"));
       return;

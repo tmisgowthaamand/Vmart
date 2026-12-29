@@ -95,9 +95,14 @@ public class OutlabController : ControllerBase
         {
             if (string.IsNullOrWhiteSpace(req.RejectionReason))
                 return BadRequest(new { message = "Rejection reason is required." });
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {sample.OrderId} FOR UPDATE");
             var parentOrder = await _db.TestOrders.FindAsync(sample.OrderId);
             if (parentOrder != null && parentOrder.Paid)
                 return BadRequest(new { message = "Order is already paid. Contact Admin/Accounts to issue a credit note before rejecting." });
+            var pendingCsvs = await _db.Payments.Where(p => p.Status == "Created" && p.LabId == (parentOrder != null ? parentOrder.LabId : "")).Select(p => p.OrderIdsCsv).ToListAsync();
+            var hasPendingPayment = pendingCsvs.Any(csv => csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sample.OrderId, StringComparer.Ordinal));
+            if (hasPendingPayment)
+                return BadRequest(new { message = "A payment is currently pending for this order. Try again after payment completes or expires." });
             sample.Status = -1;
             sample.RejectionReason = req.RejectionReason.Trim();
             await RecalculateOrderAndInvoiceAsync(sample.OrderId);
@@ -280,11 +285,13 @@ public class OutlabController : ControllerBase
     {
         var order = await _db.TestOrders.Include(o => o.Samples).FirstOrDefaultAsync(o => o.Id == orderId);
         if (order == null) return;
-        var sellerState = (await _db.AppSettings.FindAsync("SellerState"))?.Value ?? VMartConstants.DefaultSellerState;
+        var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == orderId);
+        var sellerState = !string.IsNullOrWhiteSpace(inv?.SellerState)
+            ? inv.SellerState
+            : (await _db.AppSettings.FindAsync("SellerState"))?.Value ?? VMartConstants.DefaultSellerState;
         var tot = TaxAndCsvHelpers.CalculateTotals(order.Samples.Where(s => s.Status >= 0).Select(s => (s.LabPrice, s.GstRate)), order.BuyerState, sellerState);
         order.Subtotal = tot.Subtotal; order.Cgst = tot.Cgst; order.Sgst = tot.Sgst; order.Igst = tot.Igst; order.Total = tot.Total;
 
-        var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == orderId);
         if (inv != null)
         {
             inv.Subtotal = tot.Subtotal; inv.Cgst = tot.Cgst; inv.Sgst = tot.Sgst; inv.Igst = tot.Igst; inv.Total = tot.Total;

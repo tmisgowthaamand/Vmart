@@ -184,19 +184,51 @@ public class AdminController : ControllerBase
         using var sr = new StreamReader(file.OpenReadStream());
         var rows = TaxAndCsvHelpers.ParseCsv(await sr.ReadToEndAsync()).Skip(1).Where(r => r.Any(c => !string.IsNullOrWhiteSpace(c))).ToList();
         var cats = await _db.Categories.ToListAsync();
+        var existingMats = await _db.Materials.ToDictionaryAsync(m => m.Id, StringComparer.OrdinalIgnoreCase);
         int ok = 0, skip = 0;
         foreach (var rawRow in rows)
         {
             var r = rawRow.Select(c => c.Trim().TrimStart('\'')).ToList();
             if (r.Count < 7) { skip++; continue; }
-            var cat = cats.FirstOrDefault(c => c.Name.Equals(r[1], StringComparison.OrdinalIgnoreCase));
-            if (string.IsNullOrWhiteSpace(r[0]) || cat == null || !decimal.TryParse(r[4], out var g) || !TaxAndCsvHelpers.IsAllowedMaterialGstSlab(g) || !decimal.TryParse(r[5], out var p) || !int.TryParse(r[6], out var st) || p < 0 || st < 0)
+
+            // Support both 8-column template (with leading Material code) and legacy 7-column CSV
+            var hasCodeCol = r.Count >= 8 && cats.Any(c => c.Name.Equals(r[2], StringComparison.OrdinalIgnoreCase));
+            var offset = hasCodeCol ? 1 : 0;
+            var code = hasCodeCol ? r[0].Trim() : string.Empty;
+            var name = r[offset];
+            var catName = r[offset + 1];
+            var packSize = r[offset + 2];
+            var hsnCode = r[offset + 3];
+            var gstRaw = r[offset + 4];
+            var priceRaw = r[offset + 5];
+            var stockRaw = r[offset + 6];
+
+            var cat = cats.FirstOrDefault(c => c.Name.Equals(catName, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(name) || cat == null || !decimal.TryParse(gstRaw, out var g) || !TaxAndCsvHelpers.IsAllowedMaterialGstSlab(g) || !decimal.TryParse(priceRaw, out var p) || !int.TryParse(stockRaw, out var st) || p < 0 || st < 0)
             { skip++; continue; }
-            _db.Materials.Add(new Material
+
+            if (!string.IsNullOrWhiteSpace(code) && existingMats.TryGetValue(code, out var existing))
             {
-                Id = $"m{Guid.NewGuid():N}"[..10], Name = r[0], CategoryId = cat.Id,
-                PackSize = r[2], HsnCode = r[3], GstRate = g, PriceExclGst = p, Stock = st, IsActive = true
-            });
+                existing.Name = name;
+                existing.CategoryId = cat.Id;
+                existing.PackSize = packSize;
+                existing.HsnCode = hsnCode;
+                existing.GstRate = g;
+                existing.PriceExclGst = p;
+                existing.Stock = st;
+                existing.UpdatedAtUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                var id = !string.IsNullOrWhiteSpace(code) ? code : $"m{Guid.NewGuid():N}"[..10];
+                var mat = new Material
+                {
+                    Id = id, Name = name, CategoryId = cat.Id,
+                    PackSize = packSize, HsnCode = hsnCode, GstRate = g, PriceExclGst = p, Stock = st, IsActive = true
+                };
+                _db.Materials.Add(mat);
+                existingMats[id] = mat;
+            }
             ok++;
         }
         await _db.SaveChangesAsync();

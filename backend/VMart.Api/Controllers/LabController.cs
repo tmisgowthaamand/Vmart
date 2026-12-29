@@ -139,11 +139,11 @@ public class LabController : ControllerBase
         var orderId = $"MT-{Random.Shared.Next(3000, 999999)}";
         var orderItems = new List<MaterialOrderItem>();
 
-        foreach (var line in req.Items.GroupBy(i => i.MaterialId).Select(g => new { MaterialId = g.Key, Quantity = g.Sum(x => x.Quantity) }))
+        foreach (var line in req.Items.GroupBy(i => i.MaterialId).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new { MaterialId = g.Key, Quantity = g.Sum(x => x.Quantity) }))
         {
             // Atomic stock decrement prevents overselling under concurrent requests
             var affected = await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE materials SET stock = stock - {line.Quantity} WHERE id = {line.MaterialId} AND is_active = true AND stock >= {line.Quantity}");
+                $"UPDATE materials SET \"Stock\" = \"Stock\" - {line.Quantity} WHERE \"Id\" = {line.MaterialId} AND \"IsActive\" = true AND \"Stock\" >= {line.Quantity}");
             if (affected == 0)
                 return BadRequest(new { message = $"Insufficient stock or unavailable material: {line.MaterialId}." });
 
@@ -162,7 +162,7 @@ public class LabController : ControllerBase
         if (req.PaymentMode == "credit")
         {
             if (lab.CreditLimit <= 0) return BadRequest(new { message = "This lab has no credit limit. Choose Pay now." });
-            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM labs WHERE id = {lab.Id} FOR UPDATE");
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM labs WHERE \"Id\" = {lab.Id} FOR UPDATE");
             var due = await GetLabDueAsync(lab.Id);
             if (due + totals.Total > lab.CreditLimit)
                 return BadRequest(new { message = "This order exceeds your available credit limit. Choose Pay now." });
@@ -195,13 +195,14 @@ public class LabController : ControllerBase
         var o = await _db.MaterialOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
         if (o == null) return NotFound();
         if (o.Status != 0 || o.Paid) return BadRequest(new { message = "Only unpaid Placed orders can be cancelled." });
-        var hasPendingPayment = await _db.Payments.AnyAsync(p => p.Status == "Created" && p.OrderIdsCsv.Contains(o.Id));
+        var pendingCsvs = await _db.Payments.Where(p => p.Status == "Created" && p.LabId == CurrentLabId).Select(p => p.OrderIdsCsv).ToListAsync();
+        var hasPendingPayment = pendingCsvs.Any(csv => csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(o.Id, StringComparer.Ordinal));
         if (hasPendingPayment) return BadRequest(new { message = "A payment is currently pending for this order." });
 
         foreach (var it in o.Items)
         {
             await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE materials SET stock = stock + {it.Quantity} WHERE id = {it.MaterialId}");
+                $"UPDATE materials SET \"Stock\" = \"Stock\" + {it.Quantity} WHERE \"Id\" = {it.MaterialId}");
         }
         var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == o.Id);
         if (inv != null) _db.Invoices.Remove(inv);
@@ -229,17 +230,21 @@ public class LabController : ControllerBase
     [HttpPost("orders/tests/{id}/cancel")]
     public async Task<IActionResult> CancelTestOrder(string id)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {id} AND \"LabId\" = {CurrentLabId} FOR UPDATE");
         var o = await _db.TestOrders.Include(x => x.Samples).FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
         if (o == null) return NotFound();
         if (o.Paid || o.Samples.Any(s => s.Status != 0))
             return BadRequest(new { message = "Only unpaid orders with all samples in Ordered status can be cancelled." });
-        var hasPendingPayment = await _db.Payments.AnyAsync(p => p.Status == "Created" && p.OrderIdsCsv.Contains(o.Id));
+        var pendingCsvs = await _db.Payments.Where(p => p.Status == "Created" && p.LabId == CurrentLabId).Select(p => p.OrderIdsCsv).ToListAsync();
+        var hasPendingPayment = pendingCsvs.Any(csv => csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(o.Id, StringComparer.Ordinal));
         if (hasPendingPayment) return BadRequest(new { message = "A payment is currently pending for this order." });
 
         var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == o.Id);
         if (inv != null) _db.Invoices.Remove(inv);
         _db.TestOrders.Remove(o);
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
         await _audit.LogAsync(CurrentUserId, UserRoles.Lab, "CANCEL_TEST_ORDER", "TestOrder", id, null, HttpContext.Connection.RemoteIpAddress?.ToString());
         return NoContent();
     }
@@ -283,7 +288,7 @@ public class LabController : ControllerBase
         if (req.PaymentMode == "credit")
         {
             if (lab.CreditLimit <= 0) return BadRequest(new { message = "This lab has no credit limit. Choose Pay now." });
-            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM labs WHERE id = {lab.Id} FOR UPDATE");
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM labs WHERE \"Id\" = {lab.Id} FOR UPDATE");
             var due = await GetLabDueAsync(lab.Id);
             if (due + totals.Total > lab.CreditLimit)
                 return BadRequest(new { message = "This order exceeds your available credit limit. Choose Pay now." });

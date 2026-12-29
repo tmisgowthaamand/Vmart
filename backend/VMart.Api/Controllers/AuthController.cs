@@ -170,17 +170,24 @@ public class AuthController : ControllerBase
             Encoding.UTF8.GetBytes(hash));
         if (!hashMatch)
         {
-            activeOtp.AttemptCount++;
-            if (activeOtp.AttemptCount >= 5) activeOtp.Used = true;
-            await _db.SaveChangesAsync();
-            await _audit.LogAsync(user.Id, user.Role, "OTP_FAILED", "User", user.Id, $"Attempt={activeOtp.AttemptCount}", HttpContext.Connection.RemoteIpAddress?.ToString());
+            await _db.OtpCodes
+                .Where(o => o.Id == activeOtp.Id && !o.Used)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.AttemptCount, o => o.AttemptCount + 1)
+                    .SetProperty(o => o.Used, o => o.AttemptCount + 1 >= 5));
+            await _audit.LogAsync(user.Id, user.Role, "OTP_FAILED", "User", user.Id, "Invalid code", HttpContext.Connection.RemoteIpAddress?.ToString());
             return Unauthorized(new { message = "Invalid or expired OTP." });
         }
         if (!await IsEntityActiveAsync(user))
             return Unauthorized(new { message = "Linked lab/outlab account is deactivated." });
 
-        activeOtp.Used = true;
-        await _db.SaveChangesAsync();
+        // Atomically consume OTP so concurrent requests cannot replay it
+        var consumed = await _db.OtpCodes
+            .Where(o => o.Id == activeOtp.Id && !o.Used && o.AttemptCount < 5 && o.ExpiresAtUtc > DateTime.UtcNow)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Used, true));
+        if (consumed == 0)
+            return Unauthorized(new { message = "Invalid or expired OTP." });
+
         var response = await IssueTokensAsync(user);
         await _audit.LogAsync(user.Id, user.Role, "OTP_LOGIN", "User", user.Id, null, HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(response);
@@ -209,8 +216,12 @@ public class AuthController : ControllerBase
         if (user == null || !user.IsActive || !await IsEntityActiveAsync(user))
             return Unauthorized(new { message = "Account inactive." });
 
-        stored.IsRevoked = true;
-        await _db.SaveChangesAsync();
+        var revoked = await _db.RefreshTokens
+            .Where(t => t.Id == stored.Id && !t.IsRevoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
+        if (revoked == 0)
+            return Unauthorized(new { message = "Refresh token revoked. Please sign in again." });
+
         await _audit.LogAsync(user.Id, user.Role, "TOKEN_REFRESH", "User", user.Id, null, HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(await IssueTokensAsync(user));
     }

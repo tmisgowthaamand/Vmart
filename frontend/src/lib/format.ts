@@ -218,7 +218,7 @@ export function downloadGstInvoicePdf(order: Order, lab: Lab) {
   const rows: [string, string, number, number, number, number][] =
     order.k === "m"
       ? order.it.map((i) => [
-          `${i.n}, ${i.pk}`,
+          `[${i.id}] ${i.n}, ${i.pk}`,
           i.hsn,
           i.q,
           i.p,
