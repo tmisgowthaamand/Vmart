@@ -648,13 +648,17 @@ export function MobileScrollTableWrap({
       setScrollPos(Math.min(el.scrollLeft, nextMax));
     };
     measure();
-    const t = setTimeout(measure, 150);
+    const raf = requestAnimationFrame(measure);
+    const t1 = setTimeout(measure, 150);
+    const t2 = setTimeout(measure, 500);
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     window.addEventListener("resize", measure);
     return () => {
-      clearTimeout(t);
+      cancelAnimationFrame(raf);
+      clearTimeout(t1);
+      clearTimeout(t2);
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
@@ -667,20 +671,23 @@ export function MobileScrollTableWrap({
   };
 
   const onSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const el = tableRef.current;
+    if (!el) return;
+    const realMax = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (realMax !== maxScroll) setMaxScroll(realMax);
     const next = Number(e.target.value);
     setScrollPos(next);
-    if (tableRef.current) {
-      tableRef.current.scrollLeft = next;
-    }
+    el.scrollLeft = next;
   };
 
   const scrollByDelta = (delta: number) => {
     const el = tableRef.current;
     if (!el) return;
+    const realMax = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (realMax !== maxScroll) setMaxScroll(realMax);
     el.scrollBy({ left: delta, behavior: "smooth" });
   };
 
-  const canScroll = maxScroll > 4;
   const pinClass = !pinFirstColumn
     ? ""
     : pinColumn === 2
@@ -689,37 +696,35 @@ export function MobileScrollTableWrap({
 
   return (
     <div className={`min-w-0 w-full ${className}`}>
-      {canScroll && (
-        <div className="mb-2 flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[#faf9fc] px-2.5 py-1.5 md:hidden">
-          <button
-            type="button"
-            onClick={() => scrollByDelta(-180)}
-            disabled={scrollPos <= 2}
-            aria-label="Scroll table left"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
-          >
-            ‹
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={maxScroll}
-            value={Math.min(scrollPos, maxScroll)}
-            onChange={onSliderChange}
-            aria-label="Scroll table horizontally"
-            className="vmart-scroll-range min-w-0 flex-1 cursor-pointer"
-          />
-          <button
-            type="button"
-            onClick={() => scrollByDelta(180)}
-            disabled={scrollPos >= maxScroll - 2}
-            aria-label="Scroll table right"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
-          >
-            ›
-          </button>
-        </div>
-      )}
+      <div className="sticky top-[102px] z-20 mb-2 flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[#faf9fc]/95 px-2.5 py-1.5 shadow-xs backdrop-blur md:hidden">
+        <button
+          type="button"
+          onClick={() => scrollByDelta(-180)}
+          disabled={scrollPos <= 2}
+          aria-label="Scroll table left"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
+        >
+          ‹
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(1, maxScroll)}
+          value={Math.min(scrollPos, Math.max(1, maxScroll))}
+          onChange={onSliderChange}
+          aria-label="Scroll table horizontally"
+          className="vmart-scroll-range min-w-0 flex-1 cursor-pointer"
+        />
+        <button
+          type="button"
+          onClick={() => scrollByDelta(180)}
+          disabled={maxScroll > 0 && scrollPos >= maxScroll - 2}
+          aria-label="Scroll table right"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
+        >
+          ›
+        </button>
+      </div>
       <div
         ref={tableRef}
         onScroll={onTableScroll}
