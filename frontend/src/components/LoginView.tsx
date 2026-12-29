@@ -267,6 +267,9 @@ export function LoginView() {
                   onChange={(e) => {
                     setUserId(e.target.value);
                     setOtpSent(false);
+                    setOtpCode("");
+                    setInfoMsg("");
+                    setErrorMsg("");
                   }}
                   placeholder="Enter user ID"
                   className="h-11 w-full rounded-xl border border-[var(--line)] bg-[#f8fafc] px-3.5 text-sm font-normal text-[var(--ink)] transition focus:bg-white"

@@ -87,6 +87,7 @@ const VMartContext = createContext<VMartContextValue | null>(null);
 
 export function VMartProvider({ children }: { children: React.ReactNode }) {
   const seqRef = useRef(3000);
+  const syncGenRef = useRef(0);
   const nextId = (prefix: string) => `${prefix}${++seqRef.current}`;
 
   const [user, setUser] = useState<UserSession | null>(null);
@@ -156,7 +157,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     else setActiveTab("samples");
   };
 
-  const syncRoleDataFromApi = async (role: UserRole, entityId?: string) => {
+  const syncRoleDataFromApi = async (role: UserRole, entityId?: string, gen = syncGenRef.current) => {
     if (role === "admin") {
       const [matsApi, labsApi, outsApi, testsApi, moApi, toApi] = await Promise.all([
         apiRequest<any[]>("/admin/materials"),
@@ -166,6 +167,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         apiRequest<any[]>("/admin/orders/materials"),
         apiRequest<any[]>("/admin/orders/tests"),
       ]);
+      if (syncGenRef.current !== gen) return;
       setMats(matsApi.map((m) => ({ id: m.id, c: m.categoryId, n: m.name, pk: m.packSize, hsn: m.hsnCode, g: Number(m.gstRate), p: Number(m.priceExclGst), st: m.stock, on: m.isActive })));
       setLabs(labsApi.map((l) => ({ id: l.id, n: l.name, city: l.city, state: l.state, src: l.source, code: l.clientCode, ph: l.phone, gst: l.gstin, lim: Number(l.creditLimit), on: l.isActive })));
       setOuts(outsApi.map((o) => ({ id: o.id, n: o.name, city: o.city, state: o.state, ac: o.accreditation, ph: o.phone, on: o.isActive })));
@@ -197,6 +199,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         apiRequest<any[]>("/lab/orders/materials"),
         apiRequest<any[]>("/lab/orders/tests"),
       ]);
+      if (syncGenRef.current !== gen) return;
       setLabs((prev) => {
         const mapped: Lab = { id: profile.id, n: profile.name, city: profile.city, state: profile.state, src: profile.source, code: profile.clientCode, ph: profile.phone, gst: profile.gstin, lim: Number(profile.creditLimit), on: profile.isActive };
         return [mapped, ...prev.filter((x) => x.id !== mapped.id)];
@@ -223,6 +226,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         apiRequest<any[]>("/outlab/samples"),
         apiRequest<any[]>("/outlab/my-tests"),
       ]);
+      if (syncGenRef.current !== gen) return;
       const myOutlabId = entityId || profile.id;
       setOuts([{ id: profile.id, n: profile.name, city: profile.city, state: profile.state, ac: profile.accreditation, ph: "", on: profile.isActive }]);
       setTests(testsApi.map((t) => ({ id: t.id, ol: myOutlabId, n: t.name, d: t.department, sm: t.sampleAndStorage, sac: t.sacCode, g: Number(t.gstRate), days: t.tatDays, c: Number(t.outlabRate), p: t.isApprovedByAdmin ? 1 : null, on: t.isActive })));
@@ -257,8 +261,10 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     if (role === "admin") setActiveTab("overview");
     else if (role === "client") setActiveTab("shop");
     else setActiveTab("samples");
+    const gen = ++syncGenRef.current;
     // Fire role data fetch non-blocking so login transition is instant
-    void syncRoleDataFromApi(role, entityId).catch((e: any) => {
+    void syncRoleDataFromApi(role, entityId, gen).catch((e: any) => {
+      if (syncGenRef.current !== gen) return;
       showToast(e?.message || "Signed in, but failed to load live data.");
     });
   };
@@ -284,6 +290,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = useCallback((reason?: string) => {
+    syncGenRef.current += 1;
     if (apiConnected) {
       apiRequest("/auth/logout", { method: "POST" }).catch(() => {
         // Proceed with local sign-out even if token already expired

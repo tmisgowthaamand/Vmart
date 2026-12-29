@@ -195,6 +195,8 @@ public class LabController : ControllerBase
         var o = await _db.MaterialOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
         if (o == null) return NotFound();
         if (o.Status != 0 || o.Paid) return BadRequest(new { message = "Only unpaid Placed orders can be cancelled." });
+        var hasPendingPayment = await _db.Payments.AnyAsync(p => p.Status == "Created" && p.OrderIdsCsv.Contains(o.Id));
+        if (hasPendingPayment) return BadRequest(new { message = "A payment is currently pending for this order." });
 
         foreach (var it in o.Items)
         {
@@ -231,6 +233,8 @@ public class LabController : ControllerBase
         if (o == null) return NotFound();
         if (o.Paid || o.Samples.Any(s => s.Status != 0))
             return BadRequest(new { message = "Only unpaid orders with all samples in Ordered status can be cancelled." });
+        var hasPendingPayment = await _db.Payments.AnyAsync(p => p.Status == "Created" && p.OrderIdsCsv.Contains(o.Id));
+        if (hasPendingPayment) return BadRequest(new { message = "A payment is currently pending for this order." });
 
         var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == o.Id);
         if (inv != null) _db.Invoices.Remove(inv);

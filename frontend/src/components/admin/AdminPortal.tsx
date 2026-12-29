@@ -353,7 +353,7 @@ export function AdminPortal() {
             </div>
           )}
 
-          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">Low stock</h2>
+          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">Low & out of stock</h2>
           <div className="vmart-table-wrap">
             <table className="vmart-table">
               <thead>
@@ -1286,7 +1286,7 @@ export function AdminPortal() {
               },
               {
                 label: "Admin added",
-                value: labs.filter((l) => l.src !== "b2b").length,
+                value: labs.filter((l) => l.src === "admin").length,
                 active: labSrc === "admin",
                 onClick: () => setLabSrc((v) => (v === "admin" ? "" : "admin")),
               },

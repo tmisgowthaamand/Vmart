@@ -38,6 +38,19 @@ const CATEGORY_LUCIDE_ICONS: Record<string, React.ReactNode> = {
   waste: <Tag className="h-5 w-5 sm:h-6 sm:w-6" />,
 };
 
+// Shared scroll-lock counter so overlapping Modal + Photo Viewer never get stuck
+let activeScrollLocks = 0;
+function lockBodyScroll() {
+  if (typeof document === "undefined") return;
+  if (activeScrollLocks === 0) document.body.style.overflow = "hidden";
+  activeScrollLocks += 1;
+}
+function unlockBodyScroll() {
+  if (typeof document === "undefined") return;
+  activeScrollLocks = Math.max(0, activeScrollLocks - 1);
+  if (activeScrollLocks === 0) document.body.style.overflow = "";
+}
+
 export function BrandLogo({ className = "" }: { className?: string }) {
   const { logoUrl } = useVMart();
   return (
@@ -90,11 +103,16 @@ export function MaterialThumb({
   // Close ONLY the photo viewer on Android/browser Back button or Escape key
   useEffect(() => {
     if (!viewerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     window.history.pushState({ vmartPhotoViewer: true }, "");
     let closedByPop = false;
+    let backSent = false;
 
+    const triggerBackOnce = () => {
+      if (backSent) return;
+      backSent = true;
+      if (window.history.state?.vmartPhotoViewer) window.history.back();
+    };
     const onPopState = () => {
       closedByPop = true;
       setViewerOpen(false);
@@ -102,26 +120,23 @@ export function MaterialThumb({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setViewerOpen(false);
-        if (window.history.state?.vmartPhotoViewer) window.history.back();
+        triggerBackOnce();
       }
     };
     window.addEventListener("popstate", onPopState);
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("keydown", onKey);
-      if (!closedByPop && window.history.state?.vmartPhotoViewer) {
-        // Keep history clean if closed programmatically
+      if (!closedByPop && !backSent && window.history.state?.vmartPhotoViewer) {
+        triggerBackOnce();
       }
     };
   }, [viewerOpen]);
 
   const closeViewer = () => {
     setViewerOpen(false);
-    if (typeof window !== "undefined" && window.history.state?.vmartPhotoViewer) {
-      window.history.back();
-    }
   };
 
   const sizeClass =
@@ -482,6 +497,7 @@ export function KpiRow({
             <button
               key={idx}
               type="button"
+              aria-pressed={Boolean(k.active)}
               onClick={k.onClick}
               style={{
                 ["--kpi-color" as string]: meta.color,
@@ -523,14 +539,13 @@ export function Modal({
 }) {
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       window.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);

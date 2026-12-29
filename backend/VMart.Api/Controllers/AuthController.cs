@@ -74,6 +74,17 @@ public class AuthController : ControllerBase
         return BadRequest(new { message = "Role must be 'Lab' or 'Outlab'." });
     }
 
+    // Pre-computed dummy BCrypt hash to equalize login timing when a user does not exist or is inactive
+    private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword("dummy-timing-guard-value");
+
+    private string HashOtp(string userId, string otpCode)
+    {
+        var key = _config["Jwt:Secret"] ?? "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(key));
+        var payload = Encoding.UTF8.GetBytes($"otp:{userId}:{otpCode}");
+        return Convert.ToHexString(hmac.ComputeHash(payload));
+    }
+
     /// <summary>Sign in with User ID (email / client code / outlab code) and password.</summary>
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponse), 200)]
@@ -82,7 +93,8 @@ public class AuthController : ControllerBase
     {
         var code = req.UserCode.Trim();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserCode.ToLower() == code.ToLower());
-        if (user == null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
+        var passwordOk = BCrypt.Net.BCrypt.Verify(req.Password, user?.PasswordHash ?? DummyPasswordHash);
+        if (user == null || !user.IsActive || !passwordOk)
         {
             await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", "LOGIN_FAILED", "User", code, null, HttpContext.Connection.RemoteIpAddress?.ToString());
             return Unauthorized(new { message = "Invalid credentials or inactive account." });
@@ -127,7 +139,7 @@ public class AuthController : ControllerBase
         _db.OtpCodes.Add(new OtpCode
         {
             UserId = user.Id,
-            CodeHash = _tokens.HashToken(code),
+            CodeHash = HashOtp(user.Id, code),
             ExpiresAtUtc = DateTime.UtcNow.AddMinutes(5)
         });
         await _db.SaveChangesAsync();
@@ -152,7 +164,7 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid or expired OTP." });
         }
 
-        var hash = _tokens.HashToken(req.OtpCode.Trim());
+        var hash = HashOtp(user.Id, req.OtpCode.Trim());
         var hashMatch = CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(activeOtp.CodeHash),
             Encoding.UTF8.GetBytes(hash));
@@ -179,8 +191,19 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<LoginResponse>> Refresh([FromBody] RefreshRequest req)
     {
         var hash = _tokens.HashToken(req.RefreshToken);
-        var stored = await _db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash && !t.IsRevoked && t.ExpiresAtUtc > DateTime.UtcNow);
+        var stored = await _db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash);
         if (stored == null) return Unauthorized(new { message = "Invalid or expired refresh token." });
+        if (stored.IsRevoked)
+        {
+            // Reuse detection: revoke all active tokens for this user
+            var allActive = await _db.RefreshTokens.Where(t => t.UserId == stored.UserId && !t.IsRevoked).ToListAsync();
+            foreach (var t in allActive) t.IsRevoked = true;
+            await _db.SaveChangesAsync();
+            await _audit.LogAsync(stored.UserId, "Unknown", "REFRESH_REUSE_DETECTED", "User", stored.UserId, $"Revoked={allActive.Count}", HttpContext.Connection.RemoteIpAddress?.ToString());
+            return Unauthorized(new { message = "Refresh token revoked. Please sign in again." });
+        }
+        if (stored.ExpiresAtUtc <= DateTime.UtcNow)
+            return Unauthorized(new { message = "Invalid or expired refresh token." });
 
         var user = await _db.Users.FindAsync(stored.UserId);
         if (user == null || !user.IsActive || !await IsEntityActiveAsync(user))

@@ -27,7 +27,13 @@ public class JwtTokenService : ITokenService
 
     public JwtTokenService(IConfiguration config)
     {
-        _secret = config["Jwt:Secret"] ?? "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
+        var configuredSecret = config["Jwt:Secret"];
+        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+        if (string.IsNullOrWhiteSpace(configuredSecret) && !string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Jwt:Secret must be configured in non-Development environments.");
+        _secret = !string.IsNullOrWhiteSpace(configuredSecret)
+            ? configuredSecret
+            : "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
         _issuer = config["Jwt:Issuer"] ?? "VMart.Api";
         _audience = config["Jwt:Audience"] ?? "VMart.Client";
         _accessMinutes = int.TryParse(config["Jwt:AccessTokenMinutes"], out var m) ? m : 60;

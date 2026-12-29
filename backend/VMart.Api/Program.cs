@@ -34,6 +34,15 @@ builder.Services.AddDbContext<VMartDbContext>(opts => opts.UseNpgsql(connStr));
 builder.Services.AddRateLimiter(opts =>
 {
     opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    opts.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 240,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
     opts.AddPolicy("auth", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -122,8 +131,8 @@ builder.Services.AddControllers();
 
 // CORS (restricted to configured frontend origins)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
-if (!builder.Environment.IsDevelopment() && (allowedOrigins == null || allowedOrigins.Length == 0 || allowedOrigins.All(o => o.Contains("localhost"))))
-    throw new InvalidOperationException("Cors:AllowedOrigins must be set to your live frontend domain in Production.");
+if (!builder.Environment.IsDevelopment() && (allowedOrigins == null || allowedOrigins.Length == 0 || allowedOrigins.Any(o => o.Contains("localhost", StringComparison.OrdinalIgnoreCase))))
+    throw new InvalidOperationException("Cors:AllowedOrigins must be set to your live frontend domain in Production without localhost.");
 allowedOrigins ??= new[] { "http://localhost:3000" };
 builder.Services.AddCors(opts =>
 {
@@ -163,10 +172,18 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+var fwdOpts = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+// Behind managed cloud TLS proxies (e.g., Render), trust the single immediate proxy hop
+if (!app.Environment.IsDevelopment())
+{
+    fwdOpts.KnownNetworks.Clear();
+    fwdOpts.KnownProxies.Clear();
+}
+app.UseForwardedHeaders(fwdOpts);
 
 app.UseExceptionHandler(errApp =>
 {

@@ -39,7 +39,9 @@ export function calculateTotals(
   order: { k: "m"; it: MaterialOrderItem[] } | { k: "t"; sm: Pick<TestSample, "p" | "g" | "s">[] },
   buyerState?: string
 ): OrderTotals {
-  const isIntraState = (buyerState || SELLER.state) === SELLER.state;
+  const isIntraState =
+    (buyerState || SELLER.state).trim().toLowerCase() ===
+    SELLER.state.trim().toLowerCase();
 
   let subtotal = 0;
   let tax = 0;
@@ -89,7 +91,7 @@ export function buildCsvBlob(rows: (string | number | undefined)[][]): Blob {
         row
           .map((cell) => {
             let val = String(cell ?? "");
-            if (/^[=+\-@\t\r]/.test(val)) val = "'" + val;
+            if (/^\s*[=+\-@\t\r\n]/.test(val)) val = "'" + val;
             return `"${val.replace(/"/g, '""')}"`;
           })
           .join(",")

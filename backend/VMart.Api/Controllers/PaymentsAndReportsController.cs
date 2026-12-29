@@ -77,9 +77,13 @@ public class PaymentsController : ControllerBase
         if (payment == null) return NotFound();
         if (payment.Status == "Paid") return Ok(new { message = "Already confirmed." });
 
-        if (string.Equals(req.Status, "paid", StringComparison.OrdinalIgnoreCase) &&
-            req.Amount.HasValue && TaxAndCsvHelpers.R2(req.Amount.Value) != payment.Amount)
-            return BadRequest(new { message = "Paid amount does not match payment order amount." });
+        if (string.Equals(req.Status, "paid", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!req.Amount.HasValue)
+                return BadRequest(new { message = "Paid amount is required for paid webhook." });
+            if (TaxAndCsvHelpers.R2(req.Amount.Value) != payment.Amount)
+                return BadRequest(new { message = "Paid amount does not match payment order amount." });
+        }
 
         payment.GatewayPaymentId = req.GatewayPaymentId;
         payment.Method = req.Method ?? "Online";
@@ -149,6 +153,18 @@ public class ReportsController : ControllerBase
 
         var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == check.SampleId && s.Status == 4);
         if (sample == null) return NotFound();
+
+        // Defense-in-depth: re-verify current DB ownership of the sample
+        if (user.Role == UserRoles.Lab)
+        {
+            var ownsOrder = await _db.TestOrders.AnyAsync(o => o.Id == sample.OrderId && o.LabId == user.LabId);
+            if (!ownsOrder) return Forbid();
+        }
+        else if (user.Role == UserRoles.Outlab && sample.OutlabId != user.OutlabId)
+        {
+            return Forbid();
+        }
+
         Response.Headers["Cache-Control"] = "no-store";
 
         await _audit.LogAsync(check.UserId, check.UserRole, "DOWNLOAD_REPORT", "TestSample", sample.SampleId, sample.ReportFileName ?? "Summary", HttpContext.Connection.RemoteIpAddress?.ToString());

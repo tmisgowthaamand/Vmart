@@ -97,10 +97,11 @@ export function LabPortal() {
   const isIntraState = currentLab.state === SELLER.state;
   const creditLeft = Math.max(0, currentLab.lim - dueAmount);
 
-  // Cart totals
-  const cartItems = Object.entries(cart).map(([id, q]) => {
-    const m = mats.find((x) => x.id === id)!;
-    return { id: m.id, n: m.n, pk: m.pk, hsn: m.hsn, q, p: m.p, g: m.g };
+  // Cart totals (guard against deactivated/removed items)
+  const cartItems = Object.entries(cart).flatMap(([id, q]) => {
+    const m = mats.find((x) => x.id === id);
+    if (!m) return [];
+    return [{ id: m.id, n: m.n, pk: m.pk, hsn: m.hsn, q, p: m.p, g: m.g }];
   });
   const cartTotals = calculateTotals(
     { k: "m", it: cartItems },
@@ -108,9 +109,10 @@ export function LabPortal() {
   );
 
   // Selected tests totals (18% GST)
-  const selectedSamplesPreview = selectedTestIds.map((tid) => {
-    const t = tests.find((x) => x.id === tid)!;
-    return { p: t.p ?? 0, g: t.g, s: 0 };
+  const selectedSamplesPreview = selectedTestIds.flatMap((tid) => {
+    const t = tests.find((x) => x.id === tid);
+    if (!t) return [];
+    return [{ p: t.p ?? 0, g: t.g, s: 0 }];
   });
   const testTotals = calculateTotals(
     { k: "t", sm: selectedSamplesPreview },
@@ -1702,7 +1704,7 @@ export function LabPortal() {
                 type="submit"
                 className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
               >
-                Simulate successful payment
+                Proceed to pay
               </button>
               <button
                 type="button"
