@@ -23,7 +23,7 @@ import {
 import { useVMart } from "@/lib/store";
 import { Lab, LabTest, Material, Order, Outlab } from "@/types/vmart";
 import { OrderDetailModal } from "../OrderDetailModal";
-import { BrandLogo, KpiRow, MaterialThumb, Modal } from "../SharedUI";
+import { BrandLogo, KpiRow, MaterialThumb, MobileScrollTableWrap, Modal } from "../SharedUI";
 
 async function resizeImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -311,7 +311,7 @@ export function AdminPortal() {
           {tests.filter((t) => t.p == null).length === 0 ? (
             <p className="mb-7 text-sm text-[var(--soft)]">No tests are waiting.</p>
           ) : (
-            <div className="vmart-table-wrap mb-6 sm:mb-7">
+            <MobileScrollTableWrap className="mb-6 sm:mb-7">
               <table className="vmart-table">
                 <thead>
                   <tr>
@@ -350,7 +350,7 @@ export function AdminPortal() {
                     })}
                 </tbody>
               </table>
-            </div>
+            </MobileScrollTableWrap>
           )}
 
           <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">Low &amp; out of stock</h2>
@@ -359,7 +359,7 @@ export function AdminPortal() {
               All active materials are in stock.
             </p>
           ) : (
-            <div className="vmart-table-wrap">
+            <MobileScrollTableWrap>
               <table className="vmart-table">
                 <thead>
                   <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -389,7 +389,7 @@ export function AdminPortal() {
                     ))}
                 </tbody>
               </table>
-            </div>
+            </MobileScrollTableWrap>
           )}
         </div>
       )}
@@ -705,7 +705,7 @@ export function AdminPortal() {
                         ))}
                       </div>
                     ) : (
-                      <div className="vmart-table-wrap">
+                      <MobileScrollTableWrap>
                         <table className="vmart-table">
                           <thead>
                             <tr>
@@ -789,7 +789,7 @@ export function AdminPortal() {
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                      </MobileScrollTableWrap>
                     )}
                   </div>
                 ))}
@@ -861,7 +861,7 @@ export function AdminPortal() {
             </label>
           </div>
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -950,7 +950,7 @@ export function AdminPortal() {
                   })}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 
@@ -1046,7 +1046,7 @@ export function AdminPortal() {
             </label>
           </div>
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -1143,7 +1143,7 @@ export function AdminPortal() {
                   })}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 
@@ -1219,7 +1219,7 @@ export function AdminPortal() {
             </label>
           </div>
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -1288,7 +1288,7 @@ export function AdminPortal() {
                   })}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 
@@ -1359,7 +1359,7 @@ export function AdminPortal() {
             </label>
           </div>
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -1426,7 +1426,7 @@ export function AdminPortal() {
                   ))}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 
@@ -1472,7 +1472,7 @@ export function AdminPortal() {
             ]}
           />
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -1547,7 +1547,7 @@ export function AdminPortal() {
                 })}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 

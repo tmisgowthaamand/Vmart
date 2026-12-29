@@ -22,7 +22,7 @@ import {
 import { useVMart } from "@/lib/store";
 import { Material, Order } from "@/types/vmart";
 import { OrderDetailModal } from "../OrderDetailModal";
-import { KpiRow, MaterialThumb, Modal, TubeRack } from "../SharedUI";
+import { KpiRow, MaterialThumb, MobileScrollTableWrap, Modal, TubeRack } from "../SharedUI";
 
 export function LabPortal() {
   const {
@@ -1497,7 +1497,7 @@ export function LabPortal() {
                 ).map(([kind, heading]) => (
                   <div key={kind} className="mb-7">
                     <h2 className="mb-3 text-xl font-semibold tracking-[-0.015em]">{heading}</h2>
-                    <div className="vmart-table-wrap">
+                    <MobileScrollTableWrap>
                       <table className="vmart-table">
                         <thead>
                           <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -1571,7 +1571,7 @@ export function LabPortal() {
                             ))}
                         </tbody>
                       </table>
-                    </div>
+                    </MobileScrollTableWrap>
                   </div>
                 ))}
               </>

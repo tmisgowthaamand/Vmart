@@ -414,12 +414,57 @@ textarea:focus {
    Enterprise Light-Theme Tables (Touch-Friendly & Crisp)
    ========================================================= */
 .vmart-table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-card);
+}
+
+/* Mobile-only (< 768px) synced top scrollbar + pinned first column */
+.vmart-top-scrollbar {
+  height: 12px;
+  background: #f1eef7;
+  border: 1px solid var(--line);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #6d58a3 #f1eef7;
+}
+.vmart-top-scrollbar::-webkit-scrollbar {
+  height: 10px;
+  display: block;
+}
+.vmart-top-scrollbar::-webkit-scrollbar-track {
+  background: #f1eef7;
+  border-radius: 999px;
+}
+.vmart-top-scrollbar::-webkit-scrollbar-thumb {
+  background: #6d58a3;
+  border-radius: 999px;
+}
+
+@media (max-width: 767px) {
+  .vmart-table-pin-first .vmart-table th:first-child,
+  .vmart-table-pin-first .vmart-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--surface);
+    box-shadow: 3px 0 8px -3px rgba(25, 8, 48, 0.14);
+  }
+  .vmart-table-pin-first .vmart-table thead th:first-child {
+    background: #faf9fc;
+    z-index: 3;
+  }
+  .vmart-table-pin-first .vmart-table tbody tr:hover td:first-child {
+    background: #f9f7fc;
+  }
 }
 
 .vmart-table {

@@ -18,7 +18,7 @@ import {
 } from "@/lib/format";
 import { useVMart } from "@/lib/store";
 import { LabTest, TestOrder, TestSample } from "@/types/vmart";
-import { KpiRow, Modal } from "../SharedUI";
+import { KpiRow, MobileScrollTableWrap, Modal } from "../SharedUI";
 
 export function OutlabPortal() {
   const {
@@ -251,7 +251,7 @@ export function OutlabPortal() {
           {filteredSamples.length === 0 ? (
             <p className="text-sm text-[var(--soft)]">No samples match.</p>
           ) : (
-            <div className="vmart-table-wrap">
+            <MobileScrollTableWrap>
               <table className="vmart-table">
                 <thead>
                   <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -395,7 +395,7 @@ export function OutlabPortal() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </MobileScrollTableWrap>
           )}
         </div>
       )}
@@ -488,7 +488,7 @@ export function OutlabPortal() {
             </label>
           </div>
 
-          <div className="vmart-table-wrap">
+          <MobileScrollTableWrap>
             <table className="vmart-table">
               <thead>
                 <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
@@ -558,7 +558,7 @@ export function OutlabPortal() {
                   ))}
               </tbody>
             </table>
-          </div>
+          </MobileScrollTableWrap>
         </div>
       )}
 

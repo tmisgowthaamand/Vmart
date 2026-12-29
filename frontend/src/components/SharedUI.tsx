@@ -624,6 +624,110 @@ export function Modal({
   );
 }
 
+export function MobileScrollTableWrap({
+  className = "",
+  pinFirstColumn = true,
+  children,
+}: {
+  className?: string;
+  pinFirstColumn?: boolean;
+  children: React.ReactNode;
+}) {
+  const tableRef = React.useRef<HTMLDivElement>(null);
+  const topBarRef = React.useRef<HTMLDivElement>(null);
+  const [scrollWidth, setScrollWidth] = useState(0);
+  const [canScroll, setCanScroll] = useState(false);
+  const syncing = React.useRef(false);
+
+  useEffect(() => {
+    const el = tableRef.current;
+    if (!el) return;
+    const measure = () => {
+      setScrollWidth(el.scrollWidth);
+      setCanScroll(el.scrollWidth > el.clientWidth + 4);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [children]);
+
+  const onTopScroll = () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    if (tableRef.current && topBarRef.current) {
+      tableRef.current.scrollLeft = topBarRef.current.scrollLeft;
+    }
+    requestAnimationFrame(() => {
+      syncing.current = false;
+    });
+  };
+
+  const onTableScroll = () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    if (tableRef.current && topBarRef.current) {
+      topBarRef.current.scrollLeft = tableRef.current.scrollLeft;
+    }
+    requestAnimationFrame(() => {
+      syncing.current = false;
+    });
+  };
+
+  const scrollByDelta = (delta: number) => {
+    const el = tableRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
+  return (
+    <div className={`min-w-0 w-full ${className}`}>
+      {canScroll && (
+        <div className="mb-1.5 flex items-center gap-2 md:hidden">
+          <div
+            ref={topBarRef}
+            onScroll={onTopScroll}
+            aria-label="Scroll table horizontally"
+            className="vmart-top-scrollbar min-w-0 flex-1 overflow-x-auto overflow-y-hidden rounded-full"
+          >
+            <div style={{ width: `${scrollWidth}px`, height: "1px" }} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => scrollByDelta(-180)}
+              aria-label="Scroll table left"
+              className="grid h-7 w-7 place-items-center rounded-full border border-[var(--line)] bg-white text-sm font-bold leading-none text-[var(--ink)] shadow-xs active:bg-[var(--lavender-soft)] cursor-pointer"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollByDelta(180)}
+              aria-label="Scroll table right"
+              className="grid h-7 w-7 place-items-center rounded-full border border-[var(--line)] bg-white text-sm font-bold leading-none text-[var(--ink)] shadow-xs active:bg-[var(--lavender-soft)] cursor-pointer"
+            >
+              ›
+            </button>
+          </div>
+        </div>
+      )}
+      <div
+        ref={tableRef}
+        onScroll={onTableScroll}
+        className={`vmart-table-wrap ${pinFirstColumn ? "vmart-table-pin-first" : ""}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function Toast() {
   const { toastMsg } = useVMart();
   if (!toastMsg) return null;
