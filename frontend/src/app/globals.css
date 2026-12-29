@@ -427,26 +427,34 @@ textarea:focus {
   box-shadow: var(--shadow-card);
 }
 
-/* Mobile-only (< 768px) synced top scrollbar + pinned first column */
-.vmart-top-scrollbar {
-  height: 12px;
-  background: #f1eef7;
-  border: 1px solid var(--line);
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: #6d58a3 #f1eef7;
-}
-.vmart-top-scrollbar::-webkit-scrollbar {
-  height: 10px;
-  display: block;
-}
-.vmart-top-scrollbar::-webkit-scrollbar-track {
-  background: #f1eef7;
+/* Mobile-only (< 768px) real range-slider scrollbar + pinned column */
+.vmart-scroll-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
   border-radius: 999px;
+  background: #e6e0f2;
+  outline: none;
 }
-.vmart-top-scrollbar::-webkit-scrollbar-thumb {
-  background: #6d58a3;
+.vmart-scroll-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 44px;
+  height: 16px;
   border-radius: 999px;
+  background: #4c2a85;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(25, 8, 48, 0.28);
+  cursor: grab;
+}
+.vmart-scroll-range::-moz-range-thumb {
+  width: 44px;
+  height: 16px;
+  border-radius: 999px;
+  background: #4c2a85;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(25, 8, 48, 0.28);
+  cursor: grab;
 }
 
 @media (max-width: 767px) {
@@ -463,6 +471,33 @@ textarea:focus {
     z-index: 3;
   }
   .vmart-table-pin-first .vmart-table tbody tr:hover td:first-child {
+    background: #f9f7fc;
+  }
+
+  /* Materials table: keep Material name column pinned on the left, compact Photo */
+  .vmart-table-pin-second .vmart-table th:first-child,
+  .vmart-table-pin-second .vmart-table td:first-child {
+    min-width: 68px;
+    padding-left: 10px;
+    padding-right: 6px;
+  }
+  .vmart-table-pin-second .vmart-table th:nth-child(2),
+  .vmart-table-pin-second .vmart-table td:nth-child(2) {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--surface);
+    max-width: 155px;
+    box-shadow: 3px 0 8px -3px rgba(25, 8, 48, 0.14);
+  }
+  .vmart-table-pin-second .vmart-table th:nth-child(2) {
+    background: #faf9fc;
+    z-index: 3;
+  }
+  .vmart-table-pin-second .vmart-table td:nth-child(2) b {
+    white-space: normal;
+  }
+  .vmart-table-pin-second .vmart-table tbody tr:hover td:nth-child(2) {
     background: #f9f7fc;
   }
 }

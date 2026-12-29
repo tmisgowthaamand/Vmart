@@ -705,7 +705,7 @@ export function AdminPortal() {
                         ))}
                       </div>
                     ) : (
-                      <MobileScrollTableWrap>
+                      <MobileScrollTableWrap pinColumn={2}>
                         <table className="vmart-table">
                           <thead>
                             <tr>

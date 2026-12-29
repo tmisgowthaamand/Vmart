@@ -627,56 +627,51 @@ export function Modal({
 export function MobileScrollTableWrap({
   className = "",
   pinFirstColumn = true,
+  pinColumn = 1,
   children,
 }: {
   className?: string;
   pinFirstColumn?: boolean;
+  pinColumn?: 1 | 2;
   children: React.ReactNode;
 }) {
   const tableRef = React.useRef<HTMLDivElement>(null);
-  const topBarRef = React.useRef<HTMLDivElement>(null);
-  const [scrollWidth, setScrollWidth] = useState(0);
-  const [canScroll, setCanScroll] = useState(false);
-  const syncing = React.useRef(false);
+  const [maxScroll, setMaxScroll] = useState(0);
+  const [scrollPos, setScrollPos] = useState(0);
 
   useEffect(() => {
     const el = tableRef.current;
     if (!el) return;
     const measure = () => {
-      setScrollWidth(el.scrollWidth);
-      setCanScroll(el.scrollWidth > el.clientWidth + 4);
+      const nextMax = Math.max(0, el.scrollWidth - el.clientWidth);
+      setMaxScroll(nextMax);
+      setScrollPos(Math.min(el.scrollLeft, nextMax));
     };
     measure();
+    const t = setTimeout(measure, 150);
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     window.addEventListener("resize", measure);
     return () => {
+      clearTimeout(t);
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [children]);
 
-  const onTopScroll = () => {
-    if (syncing.current) return;
-    syncing.current = true;
-    if (tableRef.current && topBarRef.current) {
-      tableRef.current.scrollLeft = topBarRef.current.scrollLeft;
-    }
-    requestAnimationFrame(() => {
-      syncing.current = false;
-    });
+  const onTableScroll = () => {
+    const el = tableRef.current;
+    if (!el) return;
+    setScrollPos(el.scrollLeft);
   };
 
-  const onTableScroll = () => {
-    if (syncing.current) return;
-    syncing.current = true;
-    if (tableRef.current && topBarRef.current) {
-      topBarRef.current.scrollLeft = tableRef.current.scrollLeft;
+  const onSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = Number(e.target.value);
+    setScrollPos(next);
+    if (tableRef.current) {
+      tableRef.current.scrollLeft = next;
     }
-    requestAnimationFrame(() => {
-      syncing.current = false;
-    });
   };
 
   const scrollByDelta = (delta: number) => {
@@ -685,42 +680,50 @@ export function MobileScrollTableWrap({
     el.scrollBy({ left: delta, behavior: "smooth" });
   };
 
+  const canScroll = maxScroll > 4;
+  const pinClass = !pinFirstColumn
+    ? ""
+    : pinColumn === 2
+    ? "vmart-table-pin-second"
+    : "vmart-table-pin-first";
+
   return (
     <div className={`min-w-0 w-full ${className}`}>
       {canScroll && (
-        <div className="mb-1.5 flex items-center gap-2 md:hidden">
-          <div
-            ref={topBarRef}
-            onScroll={onTopScroll}
-            aria-label="Scroll table horizontally"
-            className="vmart-top-scrollbar min-w-0 flex-1 overflow-x-auto overflow-y-hidden rounded-full"
+        <div className="mb-2 flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[#faf9fc] px-2.5 py-1.5 md:hidden">
+          <button
+            type="button"
+            onClick={() => scrollByDelta(-180)}
+            disabled={scrollPos <= 2}
+            aria-label="Scroll table left"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
           >
-            <div style={{ width: `${scrollWidth}px`, height: "1px" }} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => scrollByDelta(-180)}
-              aria-label="Scroll table left"
-              className="grid h-7 w-7 place-items-center rounded-full border border-[var(--line)] bg-white text-sm font-bold leading-none text-[var(--ink)] shadow-xs active:bg-[var(--lavender-soft)] cursor-pointer"
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollByDelta(180)}
-              aria-label="Scroll table right"
-              className="grid h-7 w-7 place-items-center rounded-full border border-[var(--line)] bg-white text-sm font-bold leading-none text-[var(--ink)] shadow-xs active:bg-[var(--lavender-soft)] cursor-pointer"
-            >
-              ›
-            </button>
-          </div>
+            ‹
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={maxScroll}
+            value={Math.min(scrollPos, maxScroll)}
+            onChange={onSliderChange}
+            aria-label="Scroll table horizontally"
+            className="vmart-scroll-range min-w-0 flex-1 cursor-pointer"
+          />
+          <button
+            type="button"
+            onClick={() => scrollByDelta(180)}
+            disabled={scrollPos >= maxScroll - 2}
+            aria-label="Scroll table right"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--line)] bg-white text-base font-bold leading-none text-[var(--ink)] shadow-xs disabled:opacity-40 cursor-pointer"
+          >
+            ›
+          </button>
         </div>
       )}
       <div
         ref={tableRef}
         onScroll={onTableScroll}
-        className={`vmart-table-wrap ${pinFirstColumn ? "vmart-table-pin-first" : ""}`}
+        className={`vmart-table-wrap ${pinClass}`}
       >
         {children}
       </div>
