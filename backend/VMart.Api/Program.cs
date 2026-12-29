@@ -31,36 +31,61 @@ if (string.IsNullOrWhiteSpace(connStr))
 builder.Services.AddDbContext<VMartDbContext>(opts => opts.UseNpgsql(connStr));
 
 // Rate limiting on auth/OTP endpoints (prevents brute force & SMS pumping)
+// IMPORTANT: Always exempt CORS preflight (OPTIONS) and health checks so browsers
+// never receive 429 without Access-Control-Allow-Origin headers.
 builder.Services.AddRateLimiter(opts =>
 {
     opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    opts.OnRejected = async (ctx, ct) =>
+    {
+        ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        ctx.HttpContext.Response.Headers["Retry-After"] = "60";
+        ctx.HttpContext.Response.ContentType = "application/json";
+        await ctx.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Too many requests. Please wait a moment and try again." }, ct);
+    };
     opts.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
+    {
+        if (HttpMethods.IsOptions(httpContext.Request.Method) ||
+            httpContext.Request.Path.StartsWithSegments("/health") ||
+            httpContext.Request.Path.StartsWithSegments("/favicon.ico"))
+            return RateLimitPartition.GetNoLimiter("exempt");
+
+        return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 240,
+                PermitLimit = 300,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
-            }));
+            });
+    });
     opts.AddPolicy("auth", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
+    {
+        if (HttpMethods.IsOptions(httpContext.Request.Method))
+            return RateLimitPartition.GetNoLimiter("preflight");
+        return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 15,
+                PermitLimit = 20,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
-            }));
+            });
+    });
     opts.AddPolicy("accounts", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
+    {
+        if (HttpMethods.IsOptions(httpContext.Request.Method))
+            return RateLimitPartition.GetNoLimiter("preflight");
+        return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 60,
+                PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
-            }));
+            });
+    });
 });
 
 // Services
@@ -129,15 +154,23 @@ builder.Services.AddAuthorization();
 builder.Services.AddHealthChecks();
 builder.Services.AddControllers();
 
-// CORS (restricted to configured frontend origins)
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+// CORS (restricted to configured frontend origins; trim trailing slashes; cache preflight 1h)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 if (!builder.Environment.IsDevelopment() && (allowedOrigins == null || allowedOrigins.Length == 0 || allowedOrigins.Any(o => o.Contains("localhost", StringComparison.OrdinalIgnoreCase))))
     throw new InvalidOperationException("Cors:AllowedOrigins must be set to your live frontend domain in Production without localhost.");
 allowedOrigins ??= new[] { "http://localhost:3000" };
 builder.Services.AddCors(opts =>
 {
     opts.AddPolicy("VMartFrontend", p =>
-        p.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials());
+        p.WithOrigins(allowedOrigins)
+         .AllowAnyHeader()
+         .AllowAnyMethod()
+         .AllowCredentials()
+         .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 
 // Swagger / OpenAPI with Bearer JWT
@@ -175,7 +208,7 @@ var app = builder.Build();
 var fwdOpts = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1
+    ForwardLimit = 2
 };
 // Behind managed cloud TLS proxies (e.g., Render), trust the single immediate proxy hop
 if (!app.Environment.IsDevelopment())
