@@ -11,7 +11,8 @@ RUN addgroup --system vmart && adduser --system --ingroup vmart vmart \
 COPY --from=build /app/publish .
 USER vmart
 VOLUME ["/var/vmart/private_storage"]
+ENV ASPNETCORE_HTTP_PORTS=""
 ENV ASPNETCORE_URLS=http://+:8080
 ENV Storage__PrivateRoot=/var/vmart/private_storage
 EXPOSE 8080
-ENTRYPOINT ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet VMart.Api.dll"]
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS='' ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet VMart.Api.dll"]
