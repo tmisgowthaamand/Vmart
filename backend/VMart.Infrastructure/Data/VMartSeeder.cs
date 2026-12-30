@@ -98,17 +98,9 @@ public static class VMartSeeder
         };
         db.LabTests.AddRange(tests);
 
-        // Demo login accounts (password for local dev: VMart@123)
-        var devHash = BCrypt.Net.BCrypt.HashPassword("VMart@123");
-        db.Users.AddRange(
-            new AppUser { Id = "u-admin", UserCode = "admin@avmlabs.com", PasswordHash = devHash, Role = UserRoles.Admin, DisplayName = "AVMLabs Admin", Email = "admin@avmlabs.com" },
-            new AppUser { Id = "u-l1", UserCode = "C-1021", PasswordHash = devHash, Role = UserRoles.Lab, DisplayName = "Demo Diagnostics, Hyderabad", LabId = "l1", Phone = "90000 00001" },
-            new AppUser { Id = "u-l2", UserCode = "C-1088", PasswordHash = devHash, Role = UserRoles.Lab, DisplayName = "Demo Path Lab, Pune", LabId = "l2", Phone = "90000 00002" },
-            new AppUser { Id = "u-l3", UserCode = "V-0001", PasswordHash = devHash, Role = UserRoles.Lab, DisplayName = "Demo Clinic Lab, Chennai", LabId = "l3", Phone = "90000 00003" },
-            new AppUser { Id = "u-o1", UserCode = "OUT-001", PasswordHash = devHash, Role = UserRoles.Outlab, DisplayName = "Outlab One, Mumbai", OutlabId = "o1", Phone = "90000 00011" },
-            new AppUser { Id = "u-o2", UserCode = "OUT-002", PasswordHash = devHash, Role = UserRoles.Outlab, DisplayName = "Outlab Two, Bengaluru", OutlabId = "o2", Phone = "90000 00012" },
-            new AppUser { Id = "u-o3", UserCode = "OUT-003", PasswordHash = devHash, Role = UserRoles.Outlab, DisplayName = "Outlab Three, Hyderabad", OutlabId = "o3", Phone = "90000 00013" }
-        );
+        // Login accounts are NOT hardcoded in source.
+        // All Admin, Lab, and Outlab credentials live in PostgreSQL (`users` table)
+        // and are authenticated strictly through the REST API (/api/auth/*).
 
         var now = DateTime.UtcNow;
         var sellerState = VMartConstants.DefaultSellerState;
