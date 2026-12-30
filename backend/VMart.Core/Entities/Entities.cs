@@ -14,7 +14,7 @@ public static class VMartConstants
 {
     public const string DefaultSellerName = "AVMLabs";
     public const string DefaultSellerState = "Telangana";
-    public const string DefaultSellerGstin = "36AABCA0000A1Z5";
+    public const string DefaultSellerGstin = "";
     public const string DefaultSellerAddress = "Hyderabad, Telangana";
     public const string DefaultLogoUrl = "https://vsoft.avmlabs.com/CDN/images/Vsoft_Logo.png";
     public const string TestDefaultSac = "999312";

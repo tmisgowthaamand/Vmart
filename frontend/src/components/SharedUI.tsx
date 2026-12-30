@@ -88,7 +88,7 @@ export function MaterialThumb({
   categoryId: string;
   photos?: string[];
   materialId?: string;
-  size?: "t" | "l" | "xl";
+  size?: "s" | "t" | "l" | "xl";
   onClick?: () => void;
   label?: string;
 }) {
@@ -103,6 +103,7 @@ export function MaterialThumb({
   const [loaded, setLoaded] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIdx, setViewerIdx] = useState(0);
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
 
   // Close ONLY the photo viewer on Android/browser Back button or Escape key
   useEffect(() => {
@@ -150,10 +151,13 @@ export function MaterialThumb({
       ? "w-full h-[126px] sm:h-[156px]"
       : size === "xl"
       ? "w-full h-[min(46vh,340px)]"
+      : size === "s"
+      ? "w-[44px] h-[44px] shrink-0 rounded-lg"
       : "w-[56px] h-[56px] sm:w-[60px] sm:h-[60px] shrink-0";
 
   const handleThumbClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setHoverRect(null);
     if (onClick) {
       onClick();
       return;
@@ -164,14 +168,43 @@ export function MaterialThumb({
     }
   };
 
+  const handleMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (!src || size === "xl" || typeof window === "undefined") return;
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    setHoverRect(e.currentTarget.getBoundingClientRect());
+  };
+
+  const handleMouseLeave = () => {
+    setHoverRect(null);
+  };
+
+  const previewPos = (() => {
+    if (!hoverRect || typeof window === "undefined") return null;
+    const cardW = 228;
+    const cardH = 252;
+    const gap = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left =
+      hoverRect.right + gap + cardW <= vw - 12
+        ? hoverRect.right + gap
+        : Math.max(12, hoverRect.left - gap - cardW);
+    let top = hoverRect.top + hoverRect.height / 2 - cardH / 2;
+    top = Math.max(12, Math.min(vh - cardH - 12, top));
+    return { left, top, cardW };
+  })();
+
   return (
     <>
       <button
         type="button"
         onClick={handleThumbClick}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
         aria-label={label ? `View photo of ${label}` : "View material photo"}
+        title={src ? "Hover to preview · Click to view full image" : undefined}
         style={{ color: cat.color }}
-        className={`group relative grid place-items-center overflow-hidden rounded-xl border border-[var(--line)] bg-white p-1 transition duration-150 hover:border-[var(--ink)]/35 cursor-pointer ${sizeClass}`}
+        className={`group relative grid place-items-center overflow-hidden rounded-xl border border-[var(--line)] bg-white p-1 transition duration-150 hover:border-[var(--ink)]/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${sizeClass}`}
       >
         {src ? (
           <>
@@ -228,7 +261,7 @@ export function MaterialThumb({
               <button
                 type="button"
                 onClick={closeViewer}
-                className="vmart-btn-tap inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--line-strong)] bg-white px-3 text-sm font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                className="vmart-btn-tap inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-[var(--line-strong)] bg-white px-3.5 text-sm font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back</span>
@@ -241,7 +274,7 @@ export function MaterialThumb({
                 type="button"
                 onClick={closeViewer}
                 aria-label="Close photo viewer"
-                className="vmart-btn-tap grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[var(--line)] text-[var(--soft)] hover:bg-[var(--lavender-soft)] hover:text-[var(--ink)] cursor-pointer"
+                className="vmart-btn-tap grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--line)] text-[var(--soft)] hover:bg-[var(--lavender-soft)] hover:text-[var(--ink)] cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -281,6 +314,62 @@ export function MaterialThumb({
                   </button>
                 ))}
               </div>
+            )}
+          </div>,
+          document.body
+        )}
+      {hoverRect &&
+        previewPos &&
+        src &&
+        !viewerOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            style={{
+              position: "fixed",
+              left: previewPos.left,
+              top: previewPos.top,
+              width: previewPos.cardW,
+              zIndex: 60,
+              pointerEvents: "none",
+              backgroundColor: "#FFFFFF",
+              border: "1px solid #D5DAE3",
+              borderRadius: 12,
+              boxShadow: "0 18px 40px rgba(12, 27, 66, 0.16)",
+              padding: 10,
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                height: 190,
+                backgroundColor: "#FAFAF8",
+                borderRadius: 8,
+                overflow: "hidden",
+              }}
+              className="grid place-items-center"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={src}
+                alt=""
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            </div>
+            {(materialId || label) && (
+              <p
+                style={{
+                  marginTop: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#0C1B42",
+                }}
+                className="truncate text-center"
+              >
+                {materialId ? `${materialId} · ` : ""}
+                {label}
+              </p>
             )}
           </div>,
           document.body

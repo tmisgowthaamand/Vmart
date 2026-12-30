@@ -1,72 +1,44 @@
 @import "tailwindcss";
 
 :root {
-  /* Screenshot-4 Inspired Architectural Light Palette */
-  --main: #190830;         /* Deep midnight plum (primary ink & active buttons) */
-  --main-brand: #4c2a85;   /* AVM Royal violet */
-  --main-dark: #120523;
-  --lavender: #e5c6fd;     /* Signature highlight block */
-  --lavender-soft: #f3eafb;
-  --sun: #f5b718;
-  --onsun: #190830;
+  /* AVMLabs Navy & Gold Theme Palette (Geist Typography) */
+  --main: #352999;         /* Primary navy (active buttons & links) */
+  --main-brand: #352999;   /* Primary navy */
+  --main-dark: #2B217D;
+  --lavender: #f1f2f6;     /* Subtle neutral pill surface */
+  --lavender-soft: #f1f2f6;
+  --sun: #ba8835;          /* Signature AVMLabs gold */
+  --onsun: #ffffff;
 
-  --bg: #f4f3f6;           /* Crisp warm-stone light canvas */
+  --bg: #fafaf8;           /* Warm off-white canvas */
   --surface: #ffffff;
-  --canvas: #f4f3f6;
-  --ink: #190830;
-  --soft: #5f5b70;
-  --line: #e2deeb;
-  --line-strong: #cfc8de;
-  --tint: #f1eaf9;
-  --link: #4c2a85;
-  --bad: #c0262d;
+  --canvas: #fafaf8;
+  --ink: #0c1b42;          /* Navy heading ink */
+  --soft: #5f6678;         /* Muted text */
+  --line: #e5e7ec;         /* Crisp neutral border */
+  --line-strong: #d0d5dd;
+  --tint: #f1f2f6;
+  --link: #352999;
+  --bad: #b3202c;
 
-  /* Extracted UX Pilot Font Pattern (Space Grotesk display + Inter body) */
-  --font-display: var(--font-space-grotesk), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Bundled Geist font across the portal */
+  --font-display: var(--font-geist), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-card: 0 1px 2px rgba(25, 8, 48, 0.04), 0 6px 18px -12px rgba(25, 8, 48, 0.08);
-  --shadow-card-hover: 0 12px 28px -12px rgba(25, 8, 48, 0.16);
+  --shadow-card: 0 1px 2px rgba(12, 27, 66, 0.04);
+  --shadow-card-hover: 0 8px 22px -10px rgba(12, 27, 66, 0.14);
 }
 
 * {
   box-sizing: border-box;
 }
 
-/* Exact UX Pilot arrow cursor — zero SVG blur filters, zero wildcard * lag */
 @media (pointer: fine) {
   html,
   body {
-    cursor: url("/cursors/default.svg") 2 2, auto;
     scroll-behavior: smooth;
-  }
-
-  a,
-  button:not(:disabled),
-  select,
-  summary,
-  [role="button"],
-  label:has(input[type="radio"]),
-  label:has(input[type="checkbox"]),
-  .cursor-pointer {
-    cursor: url("/cursors/default.svg") 2 2, auto;
-  }
-
-  input[type="text"],
-  input[type="search"],
-  input[type="email"],
-  input[type="password"],
-  input[type="number"],
-  input[type="tel"],
-  textarea {
-    cursor: text;
-  }
-
-  button:disabled,
-  .cursor-not-allowed {
-    cursor: not-allowed;
   }
 }
 

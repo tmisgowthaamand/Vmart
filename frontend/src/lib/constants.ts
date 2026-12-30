@@ -5,7 +5,7 @@ export const VSOFT_LOGO_URL = "/vsoft-logo.png";
 export const SELLER = {
   name: "AVMLabs",
   state: "Telangana",
-  gstin: "36AABCA0000A1Z5",
+  gstin: "",
   address: "Hyderabad, Telangana",
 };
 

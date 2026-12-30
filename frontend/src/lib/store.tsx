@@ -64,6 +64,7 @@ interface VMartContextValue {
   importTests: (outlabId: string, rows: Partial<LabTest>[], isAdmin: boolean) => number;
   importTestsCsv: (outlabId: string, file: File, isAdmin: boolean) => Promise<{ imported: number; skipped: number } | null>;
   advanceMaterialOrder: (orderId: string) => void;
+  recordMaterialPayment: (orderId: string, method: string) => void;
 
   // Lab actions
   updateCart: (matId: string, delta: number) => void;
@@ -563,6 +564,30 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     if (apiConnected) apiRequest(`/admin/orders/materials/${orderId}/advance`, { method: "PATCH" }).catch((e) => showToast(e.message));
   };
 
+  const recordMaterialPayment = (orderId: string, method: string) => {
+    const prevOrders = orders;
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId && o.k === "m"
+          ? { ...o, paid: true, how: method || "Bank transfer" }
+          : o
+      )
+    );
+    if (apiConnected) {
+      apiRequest(`/admin/orders/materials/${orderId}/record-payment`, {
+        method: "PATCH",
+        body: JSON.stringify({ method: method || "Bank transfer" }),
+      })
+        .then(() => showToast(`Payment recorded for ${orderId}`))
+        .catch((e) => {
+          setOrders(prevOrders);
+          showToast(e?.message || "Failed to record payment");
+        });
+    } else {
+      showToast("Not connected to API.");
+    }
+  };
+
   // ---------- Lab ----------
   const updateCart = (matId: string, delta: number) => {
     const mat = mats.find((m) => m.id === matId);
@@ -827,6 +852,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         importTests,
         importTestsCsv,
         advanceMaterialOrder,
+        recordMaterialPayment,
         updateCart,
         removeFromCart,
         reorderMaterials,

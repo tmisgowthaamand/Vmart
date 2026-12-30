@@ -33,7 +33,7 @@ export const matchesQuery = (haystack: string, query?: string) =>
 
 /**
  * Calculates subtotal, CGST/SGST (intra-state Telangana) or IGST (inter-state),
- * and grand total for both Material Orders and Test/Service Orders (18% GST).
+ * and grand total for both Material Orders and Test/Service Orders (dynamic GST from API).
  */
 export function calculateTotals(
   order: { k: "m"; it: MaterialOrderItem[] } | { k: "t"; sm: Pick<TestSample, "p" | "g" | "s">[] },

@@ -108,7 +108,7 @@ export function LabPortal() {
     currentLab.state
   );
 
-  // Selected tests totals (18% GST)
+  // Selected tests totals (dynamic GST from API)
   const selectedSamplesPreview = selectedTestIds.flatMap((tid) => {
     const t = tests.find((x) => x.id === tid);
     if (!t) return [];
@@ -184,7 +184,7 @@ export function LabPortal() {
               .filter((m) => {
                 if (catFilter && m.c !== catFilter) return false;
                 if (stockFilter === "in" && m.st <= 0) return false;
-                if (stockFilter === "low" && (m.st <= 0 || m.st >= 20)) return false;
+                if (stockFilter === "low" && (m.st <= 0 || m.st >= 10)) return false;
                 if (gstFilter !== "all" && String(m.g) !== gstFilter) return false;
                 if (priceFilter === "u1k" && m.p >= 1000) return false;
                 if (priceFilter === "1k10k" && (m.p < 1000 || m.p > 10000)) return false;
@@ -232,7 +232,7 @@ export function LabPortal() {
                       <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--bad)] sm:text-xs">
                         Out of stock
                       </span>
-                    ) : m.st < 20 ? (
+                    ) : m.st < 10 ? (
                       <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 sm:text-xs">
                         {m.st} left
                       </span>

@@ -488,8 +488,34 @@ public class AdminController : ControllerBase
         if (o == null) return NotFound();
         if (o.Status >= 4) return BadRequest(new { message = "Order is already delivered." });
         o.Status++;
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "ADVANCE_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Status={o.Status}", HttpContext.Connection.RemoteIpAddress?.ToString());
         await _db.SaveChangesAsync();
         return Ok(new { o.Id, o.Status, StatusLabel = TaxAndCsvHelpers.GetMaterialOrderStatusLabel(o.Status) });
+    }
+
+    public record RecordMaterialPaymentRequest(string? Method);
+
+    [HttpPatch("orders/materials/{id}/record-payment")]
+    public async Task<IActionResult> RecordMaterialPayment(string id, [FromBody] RecordMaterialPaymentRequest req)
+    {
+        var o = await _db.MaterialOrders.FindAsync(id);
+        if (o == null) return NotFound();
+        if (o.Paid) return BadRequest(new { message = "Order is already marked paid." });
+
+        var method = string.IsNullOrWhiteSpace(req?.Method) ? "Bank transfer" : req.Method.Trim();
+        o.Paid = true;
+        o.PaymentMethod = method;
+
+        var invoice = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == o.Id && i.OrderKind == "m");
+        if (invoice != null)
+        {
+            invoice.Paid = true;
+            invoice.PaymentMethod = method;
+        }
+
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "RECORD_MANUAL_PAYMENT", "MaterialOrder", o.Id, $"Method={method};Amount={o.Total}", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await _db.SaveChangesAsync();
+        return Ok(new { o.Id, o.Paid, o.PaymentMethod });
     }
 
     [HttpGet("orders/tests")]

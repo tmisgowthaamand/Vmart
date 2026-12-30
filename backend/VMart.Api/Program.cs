@@ -181,7 +181,7 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "VMart API",
         Version = "v1",
-        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab) with GST (18% on tests/services, per-item on materials), private report links, and audit logging."
+        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab) with dynamic GST from database settings/items, private report links, and audit logging."
     });
     var xmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "VMart.Api.xml");
     if (System.IO.File.Exists(xmlPath)) c.IncludeXmlComments(xmlPath);

@@ -20,8 +20,29 @@ import {
   matchesQuery,
   parseCsv,
 } from "@/lib/format";
+import { resolveMaterialPhoto } from "@/lib/materialPhotos";
 import { useVMart } from "@/lib/store";
 import { Lab, LabTest, Material, Order, Outlab } from "@/types/vmart";
+import {
+  ArrowRight,
+  CheckCircle2,
+  CircleMinus,
+  ClipboardCheck,
+  CreditCard,
+  Download,
+  Eye,
+  FileText,
+  FlaskConical,
+  IndianRupee,
+  Minus,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Undo2,
+  Wallet,
+  X,
+} from "lucide-react";
 import { OrderDetailModal } from "../OrderDetailModal";
 import { BrandLogo, KpiRow, MaterialThumb, Modal } from "../SharedUI";
 
@@ -81,21 +102,34 @@ export function AdminPortal() {
     toggleTest,
     importTestsCsv,
     advanceMaterialOrder,
+    recordMaterialPayment,
     showToast,
   } = useVMart();
 
   // Filters
   const [matQ, setMatQ] = useState("");
   const [matCat, setMatCat] = useState("");
-  const [matStock, setMatStock] = useState<"all" | "in" | "low" | "out">("all");
+  const [matStock, setMatStock] = useState<"all" | "in" | "low" | "out" | "hidden">("all");
   const [matGst, setMatGst] = useState<string>("all");
   const [matView, setMatView] = useState<"table" | "grid">("table");
+  const [matCollapsed, setMatCollapsed] = useState<Record<string, boolean>>({});
+  const [matSelected, setMatSelected] = useState<Set<string>>(new Set());
+  const [bulkHsnOpen, setBulkHsnOpen] = useState(false);
+  const [bulkHsnValue, setBulkHsnValue] = useState("");
+  const [undoHide, setUndoHide] = useState<{ id: string; name: string } | null>(null);
   const [labQ, setLabQ] = useState("");
   const [labSrc, setLabSrc] = useState("");
   const [testQ, setTestQ] = useState("");
   const [testOl, setTestOl] = useState("");
   const [moQ, setMoQ] = useState("");
   const [moSt, setMoSt] = useState("");
+  const [moPay, setMoPay] = useState<"all" | "paid" | "due">("all");
+  const [moLab, setMoLab] = useState("");
+  const [moFrom, setMoFrom] = useState("");
+  const [moTo, setMoTo] = useState("");
+  const [moMenuId, setMoMenuId] = useState<string | null>(null);
+  const [payModalOrder, setPayModalOrder] = useState<Extract<Order, { k: "m" }> | null>(null);
+  const [payMethod, setPayMethod] = useState("Bank transfer");
   const [toQ, setToQ] = useState("");
   const [toSt, setToSt] = useState("");
 
@@ -261,87 +295,212 @@ export function AdminPortal() {
       className="vmart-fade-up mx-auto max-w-[1320px] px-3 py-5 pb-[max(28px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8"
     >
       {/* OVERVIEW */}
-      {activeTab === "overview" && (
-        <div>
-          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:mb-5 sm:text-[30px]">
-            Admin <span className="vmart-highlight">Overview</span>
-          </h1>
-          <KpiRow
-            items={[
-              {
-                value: orders.filter((o) => o.k === "m" && o.s === 0).length,
-                label: "Material orders to approve",
-                onClick: () => {
-                  setMoSt("0");
-                  setActiveTab("all-material-orders");
-                },
-              },
-              {
-                value: allSamples.filter((z) => z.sample.s >= 0 && z.sample.s < 4).length,
-                label: "Samples in progress",
-                onClick: () => {
-                  setToSt("in-progress");
-                  setActiveTab("all-test-orders");
-                },
-              },
-              {
-                value: inr(
-                  orders
-                    .filter((o) => !o.paid)
-                    .reduce((a, o) => a + getOrderTotals(o).total, 0)
-                ),
-                label: "Due from labs",
-                onClick: () => setActiveTab("labs"),
-              },
-              {
-                value: inr(
-                  allSamples
-                    .filter((z) => z.sample.s === 4)
-                    .reduce((a, z) => a + z.sample.c, 0)
-                ),
-                label: "Payable to outlabs",
-                onClick: () => setActiveTab("outlabs"),
-              },
-            ]}
-          />
+      {activeTab === "overview" && (() => {
+        const pendingOrdersCount = orders.filter((o) => o.k === "m" && o.s === 0).length;
+        const samplesInProgressCount = allSamples.filter((z) => z.sample.s >= 0 && z.sample.s < 4).length;
+        const dueFromLabsAmount = orders
+          .filter((o) => !o.paid)
+          .reduce((a, o) => a + getOrderTotals(o).total, 0);
+        const payableToOutlabsAmount = allSamples
+          .filter((z) => z.sample.s === 4)
+          .reduce((a, z) => a + z.sample.c, 0);
+        const waitingTests = tests.filter((t) => t.p == null);
+        const lowStockMats = mats
+          .filter((m) => m.on && m.st < 10)
+          .sort((a, b) => a.st - b.st);
 
-          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">
-            Outlab tests/services waiting for your price
-          </h2>
-          {tests.filter((t) => t.p == null).length === 0 ? (
-            <p className="mb-7 text-sm text-[var(--soft)]">No tests are waiting.</p>
-          ) : (
-            <div className="vmart-table-wrap mb-6 sm:mb-7">
-              <table className="vmart-table">
-                <thead>
-                  <tr>
-                    <th>Test</th>
-                    <th>Outlab</th>
-                    <th>Outlab rate</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tests
-                    .filter((t) => t.p == null)
-                    .map((t) => {
+        const overviewCards = [
+          {
+            icon: <ClipboardCheck className="h-[18px] w-[18px] text-[#5F6678]" />,
+            label: "Material orders to approve",
+            value: String(pendingOrdersCount),
+            action: "Review orders",
+            onClick: () => {
+              setMoSt("0");
+              setActiveTab("all-material-orders");
+            },
+          },
+          {
+            icon: <FlaskConical className="h-[18px] w-[18px] text-[#5F6678]" />,
+            label: "Samples in progress",
+            value: String(samplesInProgressCount),
+            action: "Track samples",
+            onClick: () => {
+              setToSt("in-progress");
+              setActiveTab("all-test-orders");
+            },
+          },
+          {
+            icon: <IndianRupee className="h-[18px] w-[18px] text-[#5F6678]" />,
+            label: "Due from labs",
+            value: inr(dueFromLabsAmount),
+            action: "View lab dues",
+            onClick: () => setActiveTab("labs"),
+          },
+          {
+            icon: <Wallet className="h-[18px] w-[18px] text-[#5F6678]" />,
+            label: "Payable to outlabs",
+            value: inr(payableToOutlabsAmount),
+            action: "View payouts",
+            onClick: () => setActiveTab("outlabs"),
+          },
+        ];
+
+        return (
+          <div style={{ fontFamily: "var(--font-geist), var(--font-inter), sans-serif", paddingTop: 14 }}>
+            {/* Title + exact 40 x 3px gold rule */}
+            <div style={{ marginBottom: 28 }}>
+              <h1
+                style={{
+                  fontSize: 32,
+                  lineHeight: 1.15,
+                  fontWeight: 700,
+                  letterSpacing: "-0.025em",
+                  color: "#0C1B42",
+                  margin: 0,
+                }}
+              >
+                Admin overview
+              </h1>
+              <div
+                aria-hidden="true"
+                style={{
+                  marginTop: 10,
+                  width: 40,
+                  height: 3,
+                  borderRadius: 2,
+                  backgroundColor: "#BA8835",
+                }}
+              />
+            </div>
+
+            {/* 4 KPI Cards: 2x2 on mobile & tablet, 4-in-a-row on desktop */}
+            <div
+              className="mb-6 grid grid-cols-2 gap-2.5 sm:mb-8 sm:gap-4 lg:grid-cols-4 lg:gap-[18px]"
+            >
+              {overviewCards.map((card) => (
+                <button
+                  key={card.label}
+                  type="button"
+                  onClick={card.onClick}
+                  style={{
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #E5E7EC",
+                    borderRadius: 12,
+                    boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                    textAlign: "left",
+                  }}
+                  className="group flex min-w-0 flex-col justify-between p-3.5 transition hover:border-[#352999]/35 sm:p-5 lg:p-6 cursor-pointer"
+                >
+                  <div
+                    style={{ color: "#5F6678", fontWeight: 500 }}
+                    className="flex items-start gap-1.5 text-[11.5px] leading-snug sm:items-center sm:gap-2 sm:text-[13.5px] lg:text-[14px]"
+                  >
+                    <span className="shrink-0 pt-0.5 sm:pt-0">{card.icon}</span>
+                    <span className="min-w-0 break-words">{card.label}</span>
+                  </div>
+                  <b
+                    style={{
+                      display: "block",
+                      lineHeight: 1.1,
+                      fontWeight: 700,
+                      letterSpacing: "-0.025em",
+                      color: "#0C1B42",
+                    }}
+                    className="my-2.5 break-words text-[clamp(18px,4.8vw,32px)] tabular-nums sm:my-4"
+                  >
+                    {card.value}
+                  </b>
+                  <span
+                    style={{ color: "#352999", fontWeight: 600 }}
+                    className="inline-flex items-center gap-1 text-[11.5px] transition-all group-hover:gap-2 sm:gap-1.5 sm:text-[13.5px] lg:text-[14px]"
+                  >
+                    <span className="truncate">{card.action}</span>
+                    <ArrowRight size={13} className="shrink-0 sm:h-[15px] sm:w-[15px]" />
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Waiting for price section */}
+            <h2
+              style={{
+                fontSize: 19,
+                fontWeight: 700,
+                letterSpacing: "-0.015em",
+                color: "#0C1B42",
+                marginBottom: 14,
+              }}
+            >
+              Outlab tests/services waiting for your price ({waitingTests.length})
+            </h2>
+            {waitingTests.length === 0 ? (
+              <p
+                style={{
+                  marginBottom: 32,
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  padding: "20px 24px",
+                  fontSize: 14.5,
+                  color: "#5F6678",
+                }}
+              >
+                No tests are waiting for pricing.
+              </p>
+            ) : (
+              <div
+                style={{
+                  marginBottom: 32,
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                  overflow: "hidden",
+                }}
+                className="vmart-table-wrap"
+              >
+                <table className="vmart-table">
+                  <thead>
+                    <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Test</th>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab</th>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab rate</th>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {waitingTests.map((t) => {
                       const ol = getOutlab(t.ol);
                       return (
                         <tr key={t.id}>
-                          <td className="vmart-card-head font-semibold text-[var(--ink)]">{t.n}</td>
-                          <td data-label="Outlab">
+                          <td className="vmart-card-head" style={{ padding: "22px 24px", fontWeight: 700, fontSize: 15, color: "#0C1B42", textAlign: "center" }}>
+                            {t.n}
+                          </td>
+                          <td data-label="Outlab" style={{ padding: "22px 24px", fontSize: 14.5, color: "#4F5870", textAlign: "center" }}>
                             {ol?.n}, {ol?.city}
                           </td>
-                          <td data-label="Outlab rate" className="font-semibold">{inr(t.c)}</td>
-                          <td className="vmart-card-actions">
-                            <div>
+                          <td data-label="Outlab rate" className="tabular-nums" style={{ padding: "22px 24px", fontSize: 15, fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>
+                            {inr(t.c)}
+                          </td>
+                          <td className="vmart-card-actions" style={{ padding: "22px 24px", textAlign: "center" }}>
+                            <div className="flex justify-center">
                               <button
                                 type="button"
                                 onClick={() => {
                                   setPriceModal(t);
                                   setPriceInput("");
                                 }}
-                                className="min-h-[44px] rounded-lg bg-[var(--sun)] px-3.5 py-2 text-xs font-bold text-[var(--onsun)] shadow-xs transition hover:brightness-95 cursor-pointer sm:text-sm"
+                                style={{
+                                  minHeight: 44,
+                                  padding: "0 20px",
+                                  borderRadius: 8,
+                                  backgroundColor: "#352999",
+                                  color: "#FFFFFF",
+                                  fontSize: 14,
+                                  fontWeight: 600,
+                                }}
+                                className="transition hover:bg-[#2B217D] cursor-pointer"
                               >
                                 Set lab price
                               </button>
@@ -350,40 +509,77 @@ export function AdminPortal() {
                         </tr>
                       );
                     })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-          <h2 className="mb-2.5 text-[16px] font-bold tracking-[-0.015em] text-[var(--ink)] sm:mb-3 sm:text-xl">Low &amp; out of stock</h2>
-          {mats.filter((m) => m.on && m.st < 20).length === 0 ? (
-            <p className="rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm text-[var(--soft)]">
-              All active materials are in stock.
-            </p>
-          ) : (
-            <div className="vmart-table-wrap">
-              <table className="vmart-table">
-                <thead>
-                  <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                    <th className="py-2.5 pr-3">Material</th>
-                    <th className="py-2.5 pr-3">Stock</th>
-                    <th className="py-2.5">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mats
-                    .filter((m) => m.on && m.st < 20)
-                    .sort((a, b) => a.st - b.st)
-                    .map((m) => (
-                      <tr key={m.id} className="border-b border-[var(--line)]">
-                        <td className="vmart-card-head py-2.5 pr-3 font-semibold">{m.n}</td>
-                        <td data-label="Stock" className="py-2.5 pr-3 text-[var(--bad)] font-bold">{m.st}</td>
-                        <td className="vmart-card-actions py-2.5">
-                          <div>
+            {/* Low and out of stock section */}
+            <h2
+              style={{
+                fontSize: 19,
+                fontWeight: 700,
+                letterSpacing: "-0.015em",
+                color: "#0C1B42",
+                marginBottom: 14,
+              }}
+            >
+              Low and out of stock
+            </h2>
+            {lowStockMats.length === 0 ? (
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  padding: "22px 24px",
+                  fontSize: 15,
+                  color: "#4F5870",
+                  gap: 10,
+                }}
+                className="flex items-center"
+              >
+                <CheckCircle2 size={20} color="#5F6678" />
+                <span>All active materials are in stock.</span>
+              </div>
+            ) : (
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                  overflow: "hidden",
+                }}
+                className="vmart-table-wrap"
+              >
+                <table className="vmart-table">
+                  <thead>
+                    <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Material</th>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Stock</th>
+                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lowStockMats.map((m) => (
+                      <tr key={m.id}>
+                        <td className="vmart-card-head" style={{ padding: "18px 24px", fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>{m.n}</td>
+                        <td data-label="Stock" style={{ padding: "18px 24px", fontWeight: 700, color: "#B3202C", textAlign: "center" }}>{m.st}</td>
+                        <td className="vmart-card-actions" style={{ padding: "18px 24px", textAlign: "center" }}>
+                          <div className="flex justify-center">
                             <button
                               type="button"
                               onClick={() => openMaterialForm(m)}
-                              className="min-h-[44px] rounded-lg border border-[var(--main)] px-3.5 py-2 font-semibold text-[var(--main)] cursor-pointer"
+                              style={{
+                                minHeight: 44,
+                                padding: "0 16px",
+                                borderRadius: 8,
+                                border: "1px solid #352999",
+                                color: "#352999",
+                                fontWeight: 600,
+                              }}
+                              className="hover:bg-[#F1F2F6] cursor-pointer"
                             >
                               Edit
                             </button>
@@ -391,418 +587,1265 @@ export function AdminPortal() {
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* MATERIALS */}
       {activeTab === "materials" && (() => {
-        const activeItemsCount = mats.filter((m) => m.on).length;
-        const inStockCount = mats.filter((m) => m.on && m.st >= 20).length;
-        const lowStockCount = mats.filter((m) => m.on && m.st > 0 && m.st < 20).length;
-        const outStockCount = mats.filter((m) => m.on && m.st === 0).length;
         const visibleMats = mats.filter((m) => m.on);
-        const gstSlabs = Array.from(new Set(visibleMats.map((m) => m.g))).sort((a, b) => a - b);
+        const hiddenMats = mats.filter((m) => !m.on && !/^m\d{1,2}$/.test(m.id));
+        const activeItemsCount = visibleMats.length;
+        const hiddenCount = hiddenMats.length;
+        const lowStockCount = visibleMats.filter((m) => m.st > 0 && m.st < 10).length;
+        const outStockCount = visibleMats.filter((m) => m.st === 0).length;
+        const isPlaceholderHsn = (hsn: string) => {
+          const clean = (hsn || "").trim();
+          return clean === "" || clean === "0000";
+        };
+        const gstSlabs = Array.from(
+          new Set((matStock === "hidden" ? hiddenMats : visibleMats).map((m) => m.g))
+        ).sort((a, b) => a - b);
+
         const hasMatFilters =
           Boolean(matQ.trim()) ||
           Boolean(matCat) ||
           matStock !== "all" ||
           matGst !== "all";
-        const filteredMats = visibleMats.filter((m) => {
-          if (!matchesQuery(m.n + m.id + m.hsn + getCategory(m.c).name + m.pk, matQ))
+
+        const sourceMats = matStock === "hidden" ? hiddenMats : visibleMats;
+        const filteredMats = sourceMats.filter((m) => {
+          if (
+            !matchesQuery(
+              m.n + " " + m.id + " " + m.hsn + " " + getCategory(m.c).name + " " + m.pk,
+              matQ
+            )
+          )
             return false;
           if (matCat && m.c !== matCat) return false;
           if (matGst !== "all" && String(m.g) !== matGst) return false;
-          if (matStock === "in" && (!m.on || m.st < 20)) return false;
-          if (matStock === "low" && (!m.on || m.st <= 0 || m.st >= 20)) return false;
-          if (matStock === "out" && (!m.on || m.st !== 0)) return false;
+          if (matStock === "in" && m.st < 10) return false;
+          if (matStock === "low" && (m.st <= 0 || m.st >= 10)) return false;
+          if (matStock === "out" && m.st !== 0) return false;
           return true;
         });
+
         const matGroups = CATEGORIES.map((c) => ({
           cat: c,
-          items: filteredMats.filter((m) => m.c === c.id),
+          items: filteredMats
+            .filter((m) => m.c === c.id)
+            .sort((a, b) => a.n.localeCompare(b.n)),
         })).filter((g) => g.items.length > 0);
 
+        const visibleIds = filteredMats.map((m) => m.id);
+        const allVisibleSelected =
+          visibleIds.length > 0 && visibleIds.every((id) => matSelected.has(id));
+        const selectedCount = matSelected.size;
+
+        const toggleSelectAll = () => {
+          setMatSelected((prev) => {
+            const next = new Set(prev);
+            if (allVisibleSelected) {
+              visibleIds.forEach((id) => next.delete(id));
+            } else {
+              visibleIds.forEach((id) => next.add(id));
+            }
+            return next;
+          });
+        };
+
+        const toggleSelectOne = (id: string) => {
+          setMatSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          });
+        };
+
+        const clearAllFilters = () => {
+          setMatQ("");
+          setMatCat("");
+          setMatStock("all");
+          setMatGst("all");
+        };
+
+        const applyBulkHsn = () => {
+          const nextHsn = bulkHsnValue.trim();
+          if (!nextHsn) {
+            showToast("Enter an HSN code first.");
+            return;
+          }
+          const targets = mats.filter((m) => matSelected.has(m.id));
+          targets.forEach((m) => {
+            saveMaterial(
+              m.id,
+              {
+                n: m.n,
+                c: m.c,
+                pk: m.pk,
+                hsn: nextHsn,
+                p: m.p,
+                g: m.g,
+                st: m.st,
+              },
+              pics[m.id] || []
+            );
+          });
+          setMatSelected(new Set());
+          setBulkHsnOpen(false);
+          setBulkHsnValue("");
+          showToast(`Updated HSN to ${nextHsn} for ${targets.length} item(s).`);
+        };
+
+        const applyBulkGst = (rate: number) => {
+          const targets = mats.filter((m) => matSelected.has(m.id));
+          targets.forEach((m) => {
+            saveMaterial(
+              m.id,
+              {
+                n: m.n,
+                c: m.c,
+                pk: m.pk,
+                hsn: m.hsn,
+                p: m.p,
+                g: rate,
+                st: m.st,
+              },
+              pics[m.id] || []
+            );
+          });
+          setMatSelected(new Set());
+          showToast(`Updated GST to ${rate}% for ${targets.length} item(s).`);
+        };
+
+        const applyBulkHide = () => {
+          const isHiddenTab = matStock === "hidden";
+          const targets = mats.filter(
+            (m) => matSelected.has(m.id) && (isHiddenTab ? !m.on : m.on)
+          );
+          if (targets.length === 0) return;
+          if (
+            !isHiddenTab &&
+            !window.confirm(
+              `Hide ${targets.length} selected material(s) from the active catalog?`
+            )
+          )
+            return;
+          targets.forEach((m) => toggleMaterial(m.id));
+          setMatSelected(new Set());
+          showToast(
+            isHiddenTab
+              ? `Restored ${targets.length} material(s).`
+              : `Hidden ${targets.length} material(s).`
+          );
+        };
+
+        const handleSingleHide = (m: Material) => {
+          if (m.on) {
+            if (
+              !window.confirm(
+                `Hide "${m.n}" (${m.id}) from the active catalog?\nYou can restore it anytime from the Hidden filter.`
+              )
+            ) {
+              return;
+            }
+            toggleMaterial(m.id);
+            setMatSelected((prev) => {
+              const next = new Set(prev);
+              next.delete(m.id);
+              return next;
+            });
+            setUndoHide({ id: m.id, name: m.n });
+          } else {
+            toggleMaterial(m.id);
+            setMatSelected((prev) => {
+              const next = new Set(prev);
+              next.delete(m.id);
+              return next;
+            });
+            showToast(`Restored "${m.n}" (${m.id}) to active catalog.`);
+          }
+        };
+
+        const handleUndoHide = () => {
+          if (!undoHide) return;
+          toggleMaterial(undoHide.id);
+          setUndoHide(null);
+        };
+
+        const formatAmount = (val: number) =>
+          val.toLocaleString("en-IN", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+
+        let runningIndex = 0;
+
         return (
-          <div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-                Manage <span className="vmart-highlight">materials</span>
-              </h1>
-              <div className="flex flex-wrap gap-2">
+          <div
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+            }}
+            className="flex flex-col gap-4"
+          >
+            {/* 1. Title & Action Buttons */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1
+                  style={{
+                    fontSize: 30,
+                    fontWeight: 700,
+                    letterSpacing: "-0.025em",
+                    color: "#0C1B42",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  Manage materials
+                </h1>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 50,
+                    height: 3,
+                    backgroundColor: "#BA8835",
+                    marginTop: 10,
+                    borderRadius: 2,
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
                     downloadBlob(
                       "materials-template.csv",
                       buildCsvBlob([
-                        ["Material code", "Material name", "Category", "Pack size", "HSN", "GST %", "Price without GST", "Stock"],
-                        ["M0038", "Sample item", "Blood collection", "1 unit", "3926", 5, 480, 100],
+                        [
+                          "Material code",
+                          "Material name",
+                          "Category",
+                          "Pack size",
+                          "HSN",
+                          "GST %",
+                          "Price without GST",
+                          "Stock",
+                        ],
+                        ["", "Sample item", "Blood collection", "1 unit", "", 5, 0, 0],
                       ])
                     )
                   }
-                  className="vmart-btn-tap min-h-[40px] rounded-lg border border-[var(--line-strong)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--ink)] cursor-pointer sm:text-sm"
+                  style={{
+                    minHeight: 40,
+                    border: "1px solid #D5DAE3",
+                    backgroundColor: "#FFFFFF",
+                    color: "#0C1B42",
+                    borderRadius: 8,
+                    padding: "0 14px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                 >
                   CSV template
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCsvModal({ open: true, kind: "mat", outlabId: "" })}
-                  className="vmart-btn-tap min-h-[40px] rounded-lg border border-[var(--line-strong)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--ink)] cursor-pointer sm:text-sm"
+                  onClick={() =>
+                    setCsvModal({ open: true, kind: "mat", outlabId: "" })
+                  }
+                  style={{
+                    minHeight: 40,
+                    border: "1px solid #D5DAE3",
+                    backgroundColor: "#FFFFFF",
+                    color: "#0C1B42",
+                    borderRadius: 8,
+                    padding: "0 14px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                 >
                   Import CSV
                 </button>
                 <button
                   type="button"
                   onClick={() => openMaterialForm()}
-                  className="vmart-btn-tap min-h-[40px] rounded-lg bg-[var(--ink)] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#2c1252] cursor-pointer sm:text-sm"
+                  style={{
+                    minHeight: 40,
+                    backgroundColor: "#352999",
+                    color: "#FFFFFF",
+                    borderRadius: 8,
+                    padding: "0 16px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                 >
-                  + Add material
+                  <Plus size={16} strokeWidth={2.3} />
+                  <span>Add material</span>
                 </button>
               </div>
             </div>
 
-            {/* Live KPI Strip — 100% calculated from PostgreSQL mats, clickable to filter */}
-            <KpiRow
-              items={[
-                {
-                  label: "Active items",
-                  value: activeItemsCount,
-                  active: matStock === "all",
-                  onClick: () => setMatStock("all"),
-                },
-                {
-                  label: "In stock",
-                  value: inStockCount,
-                  active: matStock === "in",
-                  onClick: () => setMatStock((v) => (v === "in" ? "all" : "in")),
-                },
-                {
-                  label: "Low stock",
-                  value: lowStockCount,
-                  active: matStock === "low",
-                  onClick: () => setMatStock((v) => (v === "low" ? "all" : "low")),
-                },
-                {
-                  label: "Out of stock",
-                  value: outStockCount,
-                  active: matStock === "out",
-                  onClick: () => setMatStock((v) => (v === "out" ? "all" : "out")),
-                },
-              ]}
-            />
-
-            {/* Smart Unified Toolbar */}
-            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-3.5 shadow-[var(--shadow-card)] lg:flex-row lg:items-end lg:justify-between">
-              <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.9fr_0.75fr]">
-                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
-                  Search
-                  <input
-                    type="search"
-                    value={matQ}
-                    onChange={(e) => setMatQ(e.target.value)}
-                    placeholder="Name, HSN, or pack size…"
-                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-normal text-[var(--ink)] focus:bg-white"
-                  />
-                </label>
-                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
-                  Category
-                  <select
-                    value={matCat}
-                    onChange={(e) => setMatCat(e.target.value)}
-                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
-                  >
-                    <option value="">All categories</option>
-                    {CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
-                  Stock
-                  <select
-                    value={matStock}
-                    onChange={(e) =>
-                      setMatStock(e.target.value as "all" | "in" | "low" | "out")
-                    }
-                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
-                  >
-                    <option value="all">All stock</option>
-                    <option value="in">In stock (20+)</option>
-                    <option value="low">Low stock (1–19)</option>
-                    <option value="out">Out of stock (0)</option>
-                  </select>
-                </label>
-                <label className="grid gap-1 text-xs font-semibold text-[var(--soft)]">
-                  GST
-                  <select
-                    value={matGst}
-                    onChange={(e) => setMatGst(e.target.value)}
-                    className="h-10 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm font-medium text-[var(--ink)] focus:bg-white"
-                  >
-                    <option value="all">All GST</option>
-                    {gstSlabs.map((g) => (
-                      <option key={g} value={String(g)}>
-                        {g}% GST
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            {/* 2. Sticky Toolbar */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 10,
+                padding: "12px 14px",
+              }}
+              className="flex flex-col gap-3 shadow-[0_1px_2px_rgba(12,27,66,0.03)] lg:sticky lg:top-[106px] lg:z-20 lg:flex-row lg:items-center"
+            >
+              {/* Search input */}
+              <div className="relative flex flex-1 min-w-0 items-center">
+                <Search
+                  size={16}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 text-[#5F6678]"
+                />
+                <input
+                  type="search"
+                  value={matQ}
+                  onChange={(e) => setMatQ(e.target.value)}
+                  placeholder="Search name, code or pack size"
+                  aria-label="Search materials by name, code, or pack size"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                  }}
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BA8835]/40"
+                />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end">
+              {/* Selects + Chips */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={matCat}
+                  onChange={(e) => setMatCat(e.target.value)}
+                  aria-label="Filter by category"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                    backgroundColor: "#FFFFFF",
+                    padding: "0 12px",
+                  }}
+                  className="min-w-[160px] font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="">All categories</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={matGst}
+                  onChange={(e) => setMatGst(e.target.value)}
+                  aria-label="Filter by GST rate"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                    backgroundColor: "#FFFFFF",
+                    padding: "0 12px",
+                  }}
+                  className="min-w-[104px] font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="all">All GST</option>
+                  {gstSlabs.map((g) => (
+                    <option key={g} value={String(g)}>
+                      {g}% GST
+                    </option>
+                  ))}
+                </select>
+
+                {/* Status chips */}
+                <button
+                  type="button"
+                  onClick={() => setMatStock("all")}
+                  aria-pressed={matStock === "all"}
+                  style={{
+                    height: 36,
+                    borderRadius: 999,
+                    padding: "0 14px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    backgroundColor:
+                      matStock === "all" ? "#352999" : "#FFFFFF",
+                    color: matStock === "all" ? "#FFFFFF" : "#0C1B42",
+                    border:
+                      matStock === "all"
+                        ? "1px solid #352999"
+                        : "1px solid #D0D5DD",
+                  }}
+                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                >
+                  <span>All</span>
+                  <span>{activeItemsCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMatStock((v) => (v === "low" ? "all" : "low"))
+                  }
+                  aria-pressed={matStock === "low"}
+                  style={{
+                    height: 36,
+                    borderRadius: 999,
+                    padding: "0 14px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    backgroundColor:
+                      matStock === "low" ? "#352999" : "#FFFFFF",
+                    color: matStock === "low" ? "#FFFFFF" : "#0C1B42",
+                    border:
+                      matStock === "low"
+                        ? "1px solid #352999"
+                        : "1px solid #D0D5DD",
+                  }}
+                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                >
+                  <span>Low stock</span>
+                  <span>{lowStockCount}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMatStock((v) => (v === "out" ? "all" : "out"))
+                  }
+                  aria-pressed={matStock === "out"}
+                  style={{
+                    height: 36,
+                    borderRadius: 999,
+                    padding: "0 14px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    backgroundColor:
+                      matStock === "out" ? "#352999" : "#FFFFFF",
+                    color: matStock === "out" ? "#FFFFFF" : "#0C1B42",
+                    border:
+                      matStock === "out"
+                        ? "1px solid #352999"
+                        : "1px solid #D0D5DD",
+                  }}
+                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                >
+                  <span>Out of stock</span>
+                  <span>{outStockCount}</span>
+                </button>
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMatStock((v) => (v === "hidden" ? "all" : "hidden"))
+                    }
+                    aria-pressed={matStock === "hidden"}
+                    style={{
+                      height: 36,
+                      borderRadius: 999,
+                      padding: "0 14px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      backgroundColor:
+                        matStock === "hidden" ? "#0C1B42" : "#FFF8E8",
+                      color: matStock === "hidden" ? "#FFFFFF" : "#8A6116",
+                      border:
+                        matStock === "hidden"
+                          ? "1px solid #0C1B42"
+                          : "1px solid #E5CE8E",
+                    }}
+                    className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#0C1B42] cursor-pointer"
+                  >
+                    <span>Hidden</span>
+                    <span>{hiddenCount}</span>
+                  </button>
+                )}
+
                 {hasMatFilters && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setMatQ("");
-                      setMatCat("");
-                      setMatStock("all");
-                      setMatGst("all");
+                    onClick={clearAllFilters}
+                    style={{
+                      height: 36,
+                      color: "#352999",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      padding: "0 10px",
                     }}
-                    className="min-h-[44px] rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-semibold text-[var(--link)] hover:bg-[var(--lavender-soft)] cursor-pointer"
+                    className="rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
-                    Clear ({filteredMats.length})
+                    Clear filters
                   </button>
                 )}
-                <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setMatView("table")}
-                    className={`min-h-[44px] rounded-md px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                      matView === "table"
-                        ? "bg-[var(--ink)] text-white shadow-xs"
-                        : "text-[var(--soft)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    Table
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMatView("grid")}
-                    className={`min-h-[44px] rounded-md px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                      matView === "grid"
-                        ? "bg-[var(--ink)] text-white shadow-xs"
-                        : "text-[var(--soft)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    Grid
-                  </button>
-                </div>
               </div>
             </div>
 
+            {/* Bulk Selection Bar */}
+            {selectedCount > 0 && (
+              <div
+                style={{
+                  backgroundColor: "#EEF2FA",
+                  border: "1px solid #C6D3EE",
+                  borderRadius: 10,
+                  padding: "10px 14px",
+                }}
+                className="flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <span className="text-[13.5px] font-semibold text-[#0C1B42] tabular-nums">
+                  {selectedCount} selected
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {bulkHsnOpen ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={bulkHsnValue}
+                        onChange={(e) => setBulkHsnValue(e.target.value)}
+                        placeholder="Enter HSN"
+                        aria-label="Bulk HSN code"
+                        style={{
+                          height: 34,
+                          width: 110,
+                          border: "1px solid #7F8BA3",
+                          borderRadius: 6,
+                          padding: "0 8px",
+                          fontSize: 13,
+                        }}
+                        className="bg-white text-[#0C1B42]"
+                      />
+                      <button
+                        type="button"
+                        onClick={applyBulkHsn}
+                        style={{
+                          height: 34,
+                          backgroundColor: "#352999",
+                          color: "#FFFFFF",
+                          borderRadius: 6,
+                          padding: "0 12px",
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                        }}
+                        className="cursor-pointer hover:bg-[#2B217D]"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setBulkHsnOpen(true)}
+                      style={{
+                        height: 34,
+                        backgroundColor: "#FFFFFF",
+                        border: "1px solid #352999",
+                        color: "#352999",
+                        borderRadius: 6,
+                        padding: "0 12px",
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                      }}
+                      className="cursor-pointer hover:bg-[#F7F8FA]"
+                    >
+                      Set HSN
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => applyBulkGst(5)}
+                    style={{
+                      height: 34,
+                      backgroundColor: "#FFFFFF",
+                      border: "1px solid #D0D5DD",
+                      color: "#0C1B42",
+                      borderRadius: 6,
+                      padding: "0 12px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:border-[#352999]"
+                  >
+                    GST 5%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyBulkGst(18)}
+                    style={{
+                      height: 34,
+                      backgroundColor: "#FFFFFF",
+                      border: "1px solid #D0D5DD",
+                      color: "#0C1B42",
+                      borderRadius: 6,
+                      padding: "0 12px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:border-[#352999]"
+                  >
+                    GST 18%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyBulkHide}
+                    style={{
+                      height: 34,
+                      backgroundColor: "#FFFFFF",
+                      border:
+                        matStock === "hidden"
+                          ? "1px solid #352999"
+                          : "1px solid #E5B8BC",
+                      color: matStock === "hidden" ? "#352999" : "#B3202C",
+                      borderRadius: 6,
+                      padding: "0 12px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:bg-[#F7F8FA]"
+                  >
+                    {matStock === "hidden" ? "Restore" : "Hide"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatSelected(new Set());
+                      setBulkHsnOpen(false);
+                      setBulkHsnValue("");
+                    }}
+                    style={{
+                      height: 34,
+                      color: "#5F6678",
+                      padding: "0 10px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:text-[#0C1B42]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 4–6. Grouped Materials Table */}
             {filteredMats.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--line)] bg-white p-8 text-center">
-                <p className="text-sm text-[var(--soft)]">
-                  No materials match your current filters.
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  padding: "48px 24px",
+                }}
+                className="text-center"
+              >
+                <p className="text-[16px] font-semibold text-[#0C1B42]">
+                  No materials match
                 </p>
+                <p className="mt-1 text-[13.5px] text-[#5F6678]">
+                  Try adjusting your search or filter selections.
+                </p>
+                {hasMatFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    style={{
+                      minHeight: 40,
+                      marginTop: 16,
+                      backgroundColor: "#352999",
+                      color: "#FFFFFF",
+                      borderRadius: 8,
+                      padding: "0 18px",
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:bg-[#2B217D]"
+                  >
+                    Clear filters
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="grid gap-7">
-                {matGroups.map(({ cat, items }) => (
-                  <div key={cat.id}>
-                    <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--line)] pb-2">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          style={{ backgroundColor: cat.color }}
-                          className="h-3 w-3 shrink-0 rounded-full"
-                        />
-                        <h2 className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-[19px]">
-                          {cat.name}
-                        </h2>
-                        <span className="rounded-full bg-[var(--lavender-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
-                          {items.length}
-                        </span>
-                      </div>
-                      {!matCat ? (
-                        <button
-                          type="button"
-                          onClick={() => setMatCat(cat.id)}
-                          className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[var(--link)] hover:underline cursor-pointer"
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  overflow: "hidden",
+                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)",
+                }}
+              >
+                <div className="overflow-x-auto">
+                  <table
+                    style={{
+                      width: "100%",
+                      minWidth: 1040,
+                      borderCollapse: "collapse",
+                    }}
+                  >
+                    <thead className="sticky top-0 z-10">
+                      <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                        <th
+                          style={{
+                            width: 48,
+                            padding: "13px 10px",
+                            textAlign: "center",
+                          }}
                         >
-                          View only
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setMatCat("")}
-                          className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[var(--link)] hover:underline cursor-pointer"
+                          <input
+                            type="checkbox"
+                            checked={allVisibleSelected}
+                            onChange={toggleSelectAll}
+                            aria-label="Select all visible materials"
+                            className="h-4 w-4 rounded accent-[#BA8835] cursor-pointer"
+                          />
+                        </th>
+                        <th
+                          style={{
+                            width: 58,
+                            padding: "13px 8px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                            whiteSpace: "nowrap",
+                          }}
                         >
-                          All categories
-                        </button>
-                      )}
-                    </div>
+                          S.No
+                        </th>
+                        <th
+                          style={{
+                            width: 96,
+                            padding: "13px 10px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          Code
+                        </th>
+                        <th
+                          style={{
+                            padding: "13px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          Material
+                        </th>
+                        <th
+                          style={{
+                            width: 112,
+                            padding: "13px 10px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          HSN
+                        </th>
+                        <th
+                          style={{
+                            width: 78,
+                            padding: "13px 10px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          GST
+                        </th>
+                        <th
+                          style={{
+                            width: 120,
+                            padding: "13px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Price (₹)
+                        </th>
+                        <th
+                          style={{
+                            width: 84,
+                            padding: "13px 10px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          Stock
+                        </th>
+                        <th
+                          style={{
+                            width: 126,
+                            padding: "13px 10px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          Status
+                        </th>
+                        <th
+                          style={{
+                            width: 116,
+                            padding: "13px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: "center",
+                          }}
+                        >
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
 
-                    {matView === "grid" ? (
-                      <div className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2 md:grid-cols-2 lg:grid-cols-4">
-                        {items.map((m, idx) => (
-                          <article
-                            key={m.id}
-                            style={{
-                              borderTopColor: cat.color,
-                              animationDelay: `${Math.min(idx, 8) * 30}ms`,
-                            }}
-                            className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-3 shadow-[var(--shadow-card)] sm:p-3.5"
-                          >
-                            <MaterialThumb
-                              materialId={m.id}
-                              categoryId={m.c}
-                              photos={pics[m.id]}
-                              size="l"
-                              label={m.n}
-                            />
-                            <h3 className="break-words text-[13.5px] font-bold leading-snug text-[var(--ink)] sm:text-[14.5px]">
-                              {m.n}
-                            </h3>
-                            <span className="break-words text-[11.5px] text-[var(--soft)]">
-                              {m.id} · {m.pk}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                                  m.st === 0
-                                    ? "bg-red-50 text-[var(--bad)]"
-                                    : m.st < 20
-                                    ? "bg-amber-50 text-amber-700"
-                                    : "bg-emerald-50 text-emerald-700"
-                                }`}
-                              >
-                                {m.st === 0 ? "Out of stock" : `${m.st} in stock`}
-                              </span>
-                              {!m.on && (
-                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-[var(--soft)]">
-                                  Hidden
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5">
-                              <span className="font-[var(--font-display)] text-[16px] font-bold text-[var(--ink)] tabular-nums">
-                                {inr(m.p)}
-                              </span>{" "}
-                              <small className="text-[11px] text-[var(--soft)]">
-                                +{m.g}% GST
-                              </small>
-                            </div>
-                            <div className="mt-auto grid grid-cols-2 gap-1.5 pt-2">
-                              <button
-                                type="button"
-                                onClick={() => openMaterialForm(m)}
-                                className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--ink)] text-xs font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (m.on && !window.confirm(`Hide "${m.n}" (${m.id}) from the active catalog?`)) return;
-                                  toggleMaterial(m.id);
-                                }}
-                                className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--line)] text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
-                              >
-                                {m.on ? "Hide" : "Show"}
-                              </button>
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="vmart-table-wrap">
-                        <table className="vmart-table">
-                          <thead>
-                            <tr>
-                              <th>Photo</th>
-                              <th>Material</th>
-                              <th>HSN, GST</th>
-                              <th>Price</th>
-                              <th>Stock</th>
-                              <th>Status</th>
-                              <th>Action</th>
+                    <tbody>
+                      {matGroups.map(({ cat, items }) => {
+                        const isCollapsed = Boolean(matCollapsed[cat.id]);
+                        return (
+                          <React.Fragment key={cat.id}>
+                            {/* Collapsible Category Group Row */}
+                            <tr
+                              style={{
+                                backgroundColor: "#F1F2F6",
+                                borderTop: "1px solid #E5E7EC",
+                                borderBottom: "1px solid #E5E7EC",
+                              }}
+                            >
+                              <td colSpan={10} style={{ padding: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setMatCollapsed((prev) => ({
+                                      ...prev,
+                                      [cat.id]: !prev[cat.id],
+                                    }))
+                                  }
+                                  aria-expanded={!isCollapsed}
+                                  style={{
+                                    height: 44,
+                                    width: "100%",
+                                    padding: "0 16px",
+                                  }}
+                                  className="flex items-center gap-2.5 text-left transition hover:bg-[#E9ECF3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#BA8835] cursor-pointer"
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="grid h-5 w-5 place-items-center text-[#0C1B42]"
+                                  >
+                                    {isCollapsed ? (
+                                      <Plus size={15} strokeWidth={2.2} />
+                                    ) : (
+                                      <Minus size={15} strokeWidth={2.2} />
+                                    )}
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: 14,
+                                      fontWeight: 700,
+                                      color: "#0C1B42",
+                                    }}
+                                  >
+                                    {cat.name}
+                                  </span>
+                                  <span
+                                    style={{
+                                      backgroundColor: "#FFFFFF",
+                                      border: "1px solid #DCE1EA",
+                                      color: "#0C1B42",
+                                      borderRadius: 999,
+                                      padding: "1px 8px",
+                                      fontSize: 12,
+                                      fontWeight: 600,
+                                    }}
+                                    className="tabular-nums"
+                                  >
+                                    {items.length}
+                                  </span>
+                                </button>
+                              </td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {items.map((m) => (
-                              <tr key={m.id} className="vmart-mat-card">
-                                <td className="vmart-card-photo">
-                                  <MaterialThumb
-                                    materialId={m.id}
-                                    categoryId={m.c}
-                                    photos={pics[m.id]}
-                                    label={m.n}
-                                  />
-                                </td>
-                                <td className="vmart-card-title">
-                                  <b className="block break-words text-[var(--ink)]">
-                                    {m.n}
-                                  </b>
-                                  <small className="block break-words text-[var(--soft)]">
-                                    {m.id} · {m.pk}
-                                  </small>
-                                </td>
-                                <td data-label="HSN, GST" className="tabular-nums">
-                                  {m.hsn || "No HSN"}, {m.g}%
-                                </td>
-                                <td data-label="Price" className="font-semibold tabular-nums">
-                                  {inr(m.p)}
-                                </td>
-                                <td data-label="Stock">
-                                  <span
-                                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-                                      m.st === 0
-                                        ? "bg-red-50 text-[var(--bad)]"
-                                        : m.st < 20
-                                        ? "bg-amber-50 text-amber-700"
-                                        : "bg-emerald-50 text-emerald-700"
-                                    }`}
+
+                            {/* Material Rows */}
+                            {!isCollapsed &&
+                              items.map((m) => {
+                                runningIndex += 1;
+                                const serialNo = runningIndex;
+                                const selected = matSelected.has(m.id);
+                                const hsnMissing = isPlaceholderHsn(m.hsn);
+                                const photoSrc =
+                                  pics[m.id]?.[0] ||
+                                  resolveMaterialPhoto(m.id, m.n) ||
+                                  "";
+                                return (
+                                  <tr
+                                    key={m.id}
+                                    style={{
+                                      backgroundColor: selected
+                                        ? "#EEF2FA"
+                                        : "#FFFFFF",
+                                      borderBottom: "1px solid #E5E7EC",
+                                      height: 64,
+                                    }}
+                                    className="transition-colors hover:bg-[#F7F9FC]"
                                   >
-                                    {m.st}
-                                  </span>
-                                </td>
-                                <td data-label="Status">
-                                  <span
-                                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                      m.on
-                                        ? "bg-[var(--lavender-soft)] text-[var(--ink)]"
-                                        : "bg-slate-100 text-[var(--soft)]"
-                                    }`}
-                                  >
-                                    {m.on ? "Active" : "Hidden"}
-                                  </span>
-                                </td>
-                                <td className="vmart-card-actions">
-                                  <div className="flex gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => openMaterialForm(m)}
-                                      className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--ink)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--lavender-soft)] cursor-pointer"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (m.on && !window.confirm(`Hide "${m.n}" (${m.id}) from the active catalog?`)) return;
-                                        toggleMaterial(m.id);
+                                    <td
+                                      style={{
+                                        padding: "10px 10px",
+                                        textAlign: "center",
                                       }}
-                                      className="vmart-btn-tap min-h-[44px] rounded-lg border border-[var(--line)] px-3.5 py-2 text-xs font-semibold text-[var(--soft)] hover:text-[var(--ink)] cursor-pointer"
                                     >
-                                      {m.on ? "Hide" : "Show"}
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                                      <input
+                                        type="checkbox"
+                                        checked={selected}
+                                        onChange={() => toggleSelectOne(m.id)}
+                                        aria-label={`Select ${m.n}`}
+                                        className="h-4 w-4 rounded accent-[#352999] cursor-pointer"
+                                      />
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 8px",
+                                        fontSize: 13.5,
+                                        color: "#5F6678",
+                                        textAlign: "center",
+                                      }}
+                                      className="tabular-nums"
+                                    >
+                                      {serialNo}
+                                    </td>
+                                    <td style={{ padding: "10px 10px", textAlign: "center" }}>
+                                      <span
+                                        style={{
+                                          backgroundColor: "#F1F2F6",
+                                          color: "#0C1B42",
+                                          borderRadius: 6,
+                                          padding: "4px 8px",
+                                          fontSize: 12,
+                                          fontWeight: 600,
+                                        }}
+                                        className="inline-block font-mono"
+                                      >
+                                        {m.id}
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: "10px 12px" }}>
+                                      <div className="flex items-center gap-3">
+                                        {photoSrc ? (
+                                          <MaterialThumb
+                                            materialId={m.id}
+                                            categoryId={m.c}
+                                            photos={pics[m.id]}
+                                            size="s"
+                                            label={m.n}
+                                          />
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => openMaterialForm(m)}
+                                            aria-label={`Add photo for ${m.n}`}
+                                            title="Add photo"
+                                            style={{
+                                              width: 44,
+                                              height: 44,
+                                              borderRadius: 8,
+                                              border: "1.5px dashed #B8C1D1",
+                                              color: "#5F6678",
+                                              backgroundColor: "#FAFAF8",
+                                            }}
+                                            className="grid shrink-0 place-items-center transition hover:border-[#352999] hover:text-[#352999] cursor-pointer"
+                                          >
+                                            <Plus size={16} />
+                                          </button>
+                                        )}
+                                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                          <b
+                                            style={{
+                                              fontSize: 14,
+                                              fontWeight: 600,
+                                              color: "#0C1B42",
+                                            }}
+                                            className="break-words"
+                                          >
+                                            {m.n}
+                                          </b>
+                                          {m.pk && (
+                                            <span
+                                              style={{
+                                                backgroundColor: "#EEF2FA",
+                                                color: "#352999",
+                                                borderRadius: 6,
+                                                padding: "2px 8px",
+                                                fontSize: 11.5,
+                                                fontWeight: 500,
+                                              }}
+                                              className="whitespace-nowrap"
+                                            >
+                                              {m.pk}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 10px",
+                                        textAlign: "center",
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          display: "inline-block",
+                                          borderRadius: 999,
+                                          padding: "3px 10px",
+                                          fontSize: 12,
+                                          fontWeight: 600,
+                                          border: hsnMissing
+                                            ? "1.5px solid #BA8835"
+                                            : "1px solid #D5DAE3",
+                                          backgroundColor: hsnMissing
+                                            ? "#FFF8E8"
+                                            : "#FFFFFF",
+                                          color: "#0C1B42",
+                                        }}
+                                        className="tabular-nums"
+                                      >
+                                        {(m.hsn || "").trim() || "0000"}
+                                      </span>
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 10px",
+                                        textAlign: "center",
+                                        fontSize: 13.5,
+                                        color: "#0C1B42",
+                                      }}
+                                      className="tabular-nums"
+                                    >
+                                      {m.g}%
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 12px",
+                                        textAlign: "center",
+                                        fontSize: 16,
+                                        fontWeight: 700,
+                                        color: "#0C1B42",
+                                      }}
+                                      className="tabular-nums whitespace-nowrap"
+                                    >
+                                      {formatAmount(m.p)}
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 10px",
+                                        textAlign: "center",
+                                        fontSize: 13.5,
+                                        fontWeight: m.st < 10 ? 700 : 500,
+                                        color:
+                                          m.st === 0
+                                            ? "#B3202C"
+                                            : m.st < 10
+                                            ? "#9A6700"
+                                            : "#0C1B42",
+                                      }}
+                                      className="tabular-nums"
+                                    >
+                                      {m.st}
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 10px",
+                                        textAlign: "center",
+                                      }}
+                                    >
+                                      {!m.on ? (
+                                        <span
+                                          style={{
+                                            display: "inline-block",
+                                            borderRadius: 999,
+                                            padding: "4px 11px",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            backgroundColor: "#F1F2F6",
+                                            color: "#5F6678",
+                                          }}
+                                          className="whitespace-nowrap"
+                                        >
+                                          Hidden
+                                        </span>
+                                      ) : m.st === 0 ? (
+                                        <span
+                                          style={{
+                                            display: "inline-block",
+                                            borderRadius: 999,
+                                            padding: "4px 11px",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            backgroundColor: "#FEECEC",
+                                            color: "#B3202C",
+                                          }}
+                                          className="whitespace-nowrap"
+                                        >
+                                          Out of stock
+                                        </span>
+                                      ) : m.st < 10 ? (
+                                        <span
+                                          style={{
+                                            display: "inline-block",
+                                            borderRadius: 999,
+                                            padding: "4px 11px",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            backgroundColor: "#FFF4D6",
+                                            color: "#9A6700",
+                                          }}
+                                          className="whitespace-nowrap"
+                                        >
+                                          Low stock
+                                        </span>
+                                      ) : (
+                                        <span
+                                          style={{
+                                            display: "inline-block",
+                                            borderRadius: 999,
+                                            padding: "4px 11px",
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            backgroundColor: "#E8F7EE",
+                                            color: "#1B7A43",
+                                          }}
+                                          className="whitespace-nowrap"
+                                        >
+                                          In stock
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td
+                                      style={{
+                                        padding: "10px 12px",
+                                        textAlign: "center",
+                                      }}
+                                    >
+                                      <div className="inline-flex items-center justify-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => openMaterialForm(m)}
+                                          aria-label={`Edit ${m.n}`}
+                                          title="Edit material"
+                                          style={{
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: 999,
+                                            border: "1px solid #D5DAE3",
+                                            backgroundColor: "#FFFFFF",
+                                            color: "#0C1B42",
+                                          }}
+                                          className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                        >
+                                          <Pencil size={16} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSingleHide(m)}
+                                          aria-label={m.on ? `Hide ${m.n}` : `Restore ${m.n}`}
+                                          title={m.on ? "Hide material" : "Restore material"}
+                                          style={{
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: 999,
+                                            border: m.on
+                                              ? "1px solid #D5DAE3"
+                                              : "1px solid #352999",
+                                            backgroundColor: m.on
+                                              ? "#FFFFFF"
+                                              : "#EEF2FA",
+                                            color: m.on ? "#0C1B42" : "#352999",
+                                          }}
+                                          className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
+                                            m.on
+                                              ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
+                                              : "hover:bg-[#352999] hover:text-white"
+                                          }`}
+                                        >
+                                          {m.on ? (
+                                            <CircleMinus size={16} />
+                                          ) : (
+                                            <Eye size={16} />
+                                          )}
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Undo Toast for Single Hide */}
+            {undoHide && (
+              <div
+                role="status"
+                style={{
+                  backgroundColor: "#0C1B42",
+                  color: "#FFFFFF",
+                  borderRadius: 10,
+                  padding: "12px 16px",
+                }}
+                className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 shadow-xl"
+              >
+                <span className="text-[13.5px]">
+                  Hidden <b className="font-semibold">{undoHide.name}</b>.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleUndoHide}
+                  style={{
+                    backgroundColor: "#BA8835",
+                    color: "#FFFFFF",
+                    borderRadius: 6,
+                    padding: "5px 12px",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                  className="inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                >
+                  <Undo2 size={14} />
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUndoHide(null)}
+                  aria-label="Dismiss"
+                  className="rounded p-1 text-white/75 hover:text-white cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
               </div>
             )}
           </div>
@@ -810,756 +1853,1713 @@ export function AdminPortal() {
       })()}
 
       {/* ALL MATERIAL ORDERS */}
-      {activeTab === "all-material-orders" && (
-        <div>
-          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-            Material <span className="vmart-highlight">orders</span>
-          </h1>
-          <KpiRow
-            items={[
-              {
-                label: "Total orders",
-                value: orders.filter((o) => o.k === "m").length,
-                active: moSt === "",
-                onClick: () => setMoSt(""),
-              },
-              {
-                label: "To approve",
-                value: orders.filter((o) => o.k === "m" && o.s === 0).length,
-                active: moSt === "0",
-                onClick: () => setMoSt((v) => (v === "0" ? "" : "0")),
-              },
-              {
-                label: "Dispatched",
-                value: orders.filter((o) => o.k === "m" && o.s === 3).length,
-                active: moSt === "3",
-                onClick: () => setMoSt((v) => (v === "3" ? "" : "3")),
-              },
-              {
-                label: "Delivered",
-                value: orders.filter((o) => o.k === "m" && o.s === 4).length,
-                active: moSt === "4",
-                onClick: () => setMoSt((v) => (v === "4" ? "" : "4")),
-              },
-            ]}
-          />
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={moQ}
-                onChange={(e) => setMoQ(e.target.value)}
-                placeholder="Order, lab or material"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Status
-              <select
-                value={moSt}
-                onChange={(e) => setMoSt(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              >
-                <option value="">All statuses</option>
-                {ORDER_STATUSES.map((s, idx) => (
-                  <option key={s} value={String(idx)}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+      {activeTab === "all-material-orders" && (() => {
+        const allMatOrders = orders.filter(
+          (o): o is Extract<Order, { k: "m" }> => o.k === "m"
+        );
+        const countByStatus = (s: number) =>
+          allMatOrders.filter((o) => o.s === s).length;
 
-          <div className="vmart-table-wrap">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Order</th>
-                  <th className="py-2.5 pr-3">Lab</th>
-                  <th className="py-2.5 pr-3">Materials</th>
-                  <th className="py-2.5 pr-3">Total (incl. GST)</th>
-                  <th className="py-2.5 pr-3">Payment</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders
-                  .filter((o): o is Extract<Order, { k: "m" }> => o.k === "m")
-                  .filter((o) => {
-                    const l = getLab(o.lab);
-                    return (
-                      matchesQuery(
-                        o.id + (l?.n || "") + o.it.map((i) => i.n).join(" "),
-                        moQ
-                      ) && (!moSt || String(o.s) === moSt)
-                    );
-                  })
-                  .map((o) => {
-                    const l = getLab(o.lab);
-                    const t = getOrderTotals(o);
-                    return (
-                      <tr key={o.id} className="border-b border-[var(--line)]">
-                        <td className="vmart-card-head py-2.5 pr-3">
-                          <b className="block">{o.id}</b>
-                          <small className="block text-[var(--soft)]">{formatDate(o.on)}</small>
-                        </td>
-                        <td data-label="Lab" className="py-2.5 pr-3">
-                          {l?.n}, {l?.city}
-                        </td>
-                        <td data-label="Materials" className="py-2.5 pr-3">
-                          {o.it.map((i) => (
-                            <div key={i.id}>
-                              {i.q} × {i.n}
-                            </div>
-                          ))}
-                        </td>
-                        <td data-label="Total (incl. GST)" className="py-2.5 pr-3 font-bold">{inr(t.total)}</td>
-                        <td data-label="Payment" className="py-2.5 pr-3">
-                          <span
-                            className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
-                              o.paid ? "" : "text-[var(--bad)]"
-                            }`}
-                          >
-                            {o.paid ? "Paid" : "Payment due"}
-                          </span>
-                        </td>
-                        <td data-label="Status" className="py-2.5 pr-3">{ORDER_STATUSES[o.s]}</td>
-                        <td className="vmart-card-actions py-2.5">
-                          <div className="flex flex-wrap gap-1.5">
-                            {o.s < 4 && (
-                              <button
-                                type="button"
-                                onClick={() => advanceMaterialOrder(o.id)}
-                                className="rounded-lg bg-[var(--sun)] px-3 py-1.5 font-bold text-[var(--onsun)] cursor-pointer"
-                              >
-                                Mark {ORDER_STATUSES[o.s + 1].toLowerCase()}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setViewOrder(o)}
-                              className="rounded-lg border border-[var(--main)] px-3 py-1.5 font-semibold text-[var(--main)] cursor-pointer"
-                            >
-                              View
-                            </button>
-                            {l && (
-                              <button
-                                type="button"
-                                onClick={() => downloadGstInvoicePdf(o, l)}
-                                className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                              >
-                                Invoice
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+        const hasMoFilters =
+          Boolean(moQ.trim()) ||
+          Boolean(moSt) ||
+          moPay !== "all" ||
+          Boolean(moLab) ||
+          Boolean(moFrom) ||
+          Boolean(moTo);
 
-      {/* TESTS & PRICES */}
-      {activeTab === "prices" && (
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-              Tests/services <span className="vmart-highlight">& prices</span>
-            </h1>
-            <div className="flex flex-wrap gap-2">
+        const filteredMatOrders = allMatOrders.filter((o) => {
+          const l = getLab(o.lab);
+          if (
+            !matchesQuery(
+              o.id + " " + (l?.n || "") + " " + (l?.city || "") + " " + o.it.map((i) => i.n).join(" "),
+              moQ
+            )
+          )
+            return false;
+          if (moSt && String(o.s) !== moSt) return false;
+          if (moPay === "paid" && !o.paid) return false;
+          if (moPay === "due" && o.paid) return false;
+          if (moLab && o.lab !== moLab) return false;
+          if (moFrom || moTo) {
+            const dt = new Date(o.on);
+            const day = isNaN(dt.getTime())
+              ? ""
+              : dt.toISOString().slice(0, 10);
+            if (moFrom && day && day < moFrom) return false;
+            if (moTo && day && day > moTo) return false;
+          }
+          return true;
+        });
+
+        const clearMoFilters = () => {
+          setMoQ("");
+          setMoSt("");
+          setMoPay("all");
+          setMoLab("");
+          setMoFrom("");
+          setMoTo("");
+        };
+
+        const handleExportOrdersCsv = () => {
+          const rows: (string | number)[][] = [
+            [
+              "Order ID",
+              "Date",
+              "Lab",
+              "City",
+              "Materials",
+              "Total (incl. GST)",
+              "Payment",
+              "Payment Method",
+              "Status",
+            ],
+            ...filteredMatOrders.map((o) => {
+              const l = getLab(o.lab);
+              const t = getOrderTotals(o);
+              return [
+                o.id,
+                formatDate(o.on),
+                l?.n || "",
+                l?.city || "",
+                o.it.map((i) => `${i.q} x ${i.n}`).join("; "),
+                t.total.toFixed(2),
+                o.paid ? "Paid" : "Payment due",
+                o.how || "",
+                ORDER_STATUSES[o.s] || "",
+              ];
+            }),
+          ];
+          downloadBlob("material-orders.csv", buildCsvBlob(rows));
+        };
+
+        const handleAdvanceClick = (o: Extract<Order, { k: "m" }>) => {
+          if (o.s >= 4) return;
+          const nextLabel = ORDER_STATUSES[o.s + 1];
+          const t = getOrderTotals(o);
+          const msg = o.paid
+            ? `Move ${o.id} to "${nextLabel}"?`
+            : `Payment of ${inr(t.total)} is still due for ${o.id}.\nDo you still want to move this order to "${nextLabel}"?`;
+          if (!window.confirm(msg)) return;
+          advanceMaterialOrder(o.id);
+          showToast(`${o.id} marked ${nextLabel.toLowerCase()}.`);
+        };
+
+        const getDaysAgo = (dateVal: number | string) => {
+          const dt = new Date(dateVal);
+          if (isNaN(dt.getTime())) return 0;
+          const diffMs = Date.now() - dt.getTime();
+          return Math.max(0, Math.floor(diffMs / 86400000));
+        };
+
+        const stageChips = [
+          { id: "", label: "All", count: allMatOrders.length },
+          { id: "0", label: "To approve", count: countByStatus(0) },
+          { id: "1", label: "To pack", count: countByStatus(1) },
+          { id: "2", label: "Packed", count: countByStatus(2) },
+          { id: "3", label: "Dispatched", count: countByStatus(3) },
+          { id: "4", label: "Delivered", count: countByStatus(4) },
+        ];
+
+        const PROGRESS_STEPS = ["Approved", "Packed", "Dispatched", "Delivered"];
+
+        return (
+          <div
+            onClick={() => {
+              if (moMenuId) setMoMenuId(null);
+            }}
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+            }}
+            className="flex flex-col gap-4"
+          >
+            {/* 1. Title & Export */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1
+                  style={{
+                    fontSize: 30,
+                    fontWeight: 700,
+                    letterSpacing: "-0.025em",
+                    color: "#0C1B42",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  Material orders
+                </h1>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 50,
+                    height: 3,
+                    backgroundColor: "#BA8835",
+                    marginTop: 10,
+                    borderRadius: 2,
+                  }}
+                />
+              </div>
               <button
                 type="button"
-                onClick={() =>
-                  downloadBlob(
-                    "tests-template.csv",
-                    buildCsvBlob([
-                      ["Test name", "Department", "Sample and storage", "Report in days", "Outlab rate", "Lab price"],
-                      ["Sample test", "Molecular", "EDTA blood 2-8 C", 3, 1000, 1400],
-                    ])
-                  )
-                }
-                className="min-h-[42px] rounded-lg border border-[var(--main)] px-3.5 py-2 text-sm font-semibold text-[var(--main)] cursor-pointer"
+                onClick={handleExportOrdersCsv}
+                style={{
+                  minHeight: 40,
+                  border: "1px solid #D5DAE3",
+                  backgroundColor: "#FFFFFF",
+                  color: "#0C1B42",
+                  borderRadius: 8,
+                  padding: "0 14px",
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                }}
+                className="inline-flex items-center gap-2 transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
               >
-                CSV template
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setCsvModal({
-                    open: true,
-                    kind: "test",
-                    outlabId: testOl || outs[0]?.id || "o1",
-                  })
-                }
-                className="min-h-[42px] rounded-lg border border-[var(--main)] px-3.5 py-2 text-sm font-semibold text-[var(--main)] cursor-pointer"
-              >
-                Import CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => openTestForm()}
-                className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
-              >
-                Add test/service
+                <Download size={15} />
+                <span>Export CSV</span>
               </button>
             </div>
-          </div>
 
-          <KpiRow
-            items={[
-              { label: "Total tests", value: tests.length },
-              {
-                label: "Priced & live",
-                value: tests.filter((t) => t.on && t.p !== null).length,
-              },
-              {
-                label: "Waiting price",
-                value: tests.filter((t) => t.p === null).length,
-              },
-              {
-                label: "Hidden",
-                value: tests.filter((t) => !t.on).length,
-              },
-            ]}
-          />
+            {/* 2. Filter Toolbar & Stage Chips */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 10,
+                padding: "12px 14px",
+              }}
+              className="flex flex-col gap-3 shadow-[0_1px_2px_rgba(12,27,66,0.03)]"
+            >
+              {/* Search + Selects + Date Range */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_0.85fr_0.8fr_0.8fr]">
+                <div className="relative flex min-w-0 items-center">
+                  <Search
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 text-[#5F6678]"
+                  />
+                  <input
+                    type="search"
+                    value={moQ}
+                    onChange={(e) => setMoQ(e.target.value)}
+                    placeholder="Order, lab or material"
+                    aria-label="Search orders, lab, or material"
+                    style={{
+                      height: 40,
+                      border: "1px solid #D0D5DD",
+                      borderRadius: 8,
+                      color: "#0C1B42",
+                      fontSize: 13.5,
+                    }}
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={moLab}
+                  onChange={(e) => setMoLab(e.target.value)}
+                  aria-label="Filter by lab"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                    backgroundColor: "#FFFFFF",
+                    padding: "0 10px",
+                  }}
+                  className="font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="">All labs</option>
+                  {labs.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.n}, {l.city}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={moPay}
+                  onChange={(e) =>
+                    setMoPay(e.target.value as "all" | "paid" | "due")
+                  }
+                  aria-label="Filter by payment status"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                    backgroundColor: "#FFFFFF",
+                    padding: "0 10px",
+                  }}
+                  className="font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="all">All payments</option>
+                  <option value="due">Payment due</option>
+                  <option value="paid">Paid</option>
+                </select>
+                <input
+                  type="date"
+                  value={moFrom}
+                  onChange={(e) => setMoFrom(e.target.value)}
+                  aria-label="From date"
+                  title="From date"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13,
+                    padding: "0 10px",
+                  }}
+                  className="bg-white focus:border-[#352999] focus:outline-none"
+                />
+                <input
+                  type="date"
+                  value={moTo}
+                  onChange={(e) => setMoTo(e.target.value)}
+                  aria-label="To date"
+                  title="To date"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13,
+                    padding: "0 10px",
+                  }}
+                  className="bg-white focus:border-[#352999] focus:outline-none"
+                />
+              </div>
 
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={testQ}
-                onChange={(e) => setTestQ(e.target.value)}
-                placeholder="Test or department"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Outlab
-              <select
-                value={testOl}
-                onChange={(e) => setTestOl(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
+              {/* Compact Status Filter Chips (sums exactly to Total) */}
+              <div className="flex flex-wrap items-center gap-2">
+                {stageChips.map((chip) => {
+                  const active = moSt === chip.id;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() =>
+                        setMoSt((v) =>
+                          chip.id === "" ? "" : v === chip.id ? "" : chip.id
+                        )
+                      }
+                      aria-pressed={active}
+                      style={{
+                        height: 36,
+                        borderRadius: 999,
+                        padding: "0 14px",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        color: active ? "#FFFFFF" : "#0C1B42",
+                        border: active
+                          ? "1px solid #352999"
+                          : "1px solid #D0D5DD",
+                      }}
+                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                    >
+                      <span>{chip.label}</span>
+                      <span>{chip.count}</span>
+                    </button>
+                  );
+                })}
+                {hasMoFilters && (
+                  <button
+                    type="button"
+                    onClick={clearMoFilters}
+                    style={{
+                      height: 36,
+                      color: "#352999",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      padding: "0 10px",
+                    }}
+                    className="ml-auto rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Orders Table */}
+            {filteredMatOrders.length === 0 ? (
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  padding: "48px 24px",
+                }}
+                className="text-center"
               >
-                <option value="">All outlabs</option>
-                {outs.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.n}, {o.city}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+                <p className="text-[16px] font-semibold text-[#0C1B42]">
+                  No orders match
+                </p>
+                <p className="mt-1 text-[13.5px] text-[#5F6678]">
+                  Try adjusting your search or filter selections.
+                </p>
+                {hasMoFilters && (
+                  <button
+                    type="button"
+                    onClick={clearMoFilters}
+                    style={{
+                      minHeight: 40,
+                      marginTop: 16,
+                      backgroundColor: "#352999",
+                      color: "#FFFFFF",
+                      borderRadius: 8,
+                      padding: "0 18px",
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                    }}
+                    className="cursor-pointer hover:bg-[#2B217D]"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div
+                style={{
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #E5E7EC",
+                  borderRadius: 12,
+                  overflow: "visible",
+                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)",
+                }}
+              >
+                <div className="overflow-x-auto rounded-[12px]">
+                  <table
+                    style={{
+                      width: "100%",
+                      minWidth: 1120,
+                      borderCollapse: "collapse",
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 120 }}>
+                          Order
+                        </th>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 185 }}>
+                          Lab
+                        </th>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>
+                          Materials
+                        </th>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 130, whiteSpace: "nowrap" }}>
+                          Total (incl. GST)
+                        </th>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 146 }}>
+                          Payment
+                        </th>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 150 }}>
+                          Status
+                        </th>
+                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 288 }}>
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredMatOrders.map((o) => {
+                        const l = getLab(o.lab);
+                        const t = getOrderTotals(o);
+                        const daysAgo = getDaysAgo(o.on);
+                        const nextLabel =
+                          o.s < 4
+                            ? o.s === 0
+                              ? "Approve"
+                              : `Mark ${ORDER_STATUSES[o.s + 1].toLowerCase()}`
+                            : "";
+                        const menuOpen = moMenuId === o.id;
+                        return (
+                          <tr
+                            key={o.id}
+                            onClick={() => setViewOrder(o)}
+                            style={{
+                              borderBottom: "1px solid #E5E7EC",
+                              backgroundColor: "#FFFFFF",
+                            }}
+                            className="transition-colors hover:bg-[#F7F9FC] cursor-pointer"
+                          >
+                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
+                              <b className="block text-[14px] font-bold text-[#0C1B42]">
+                                {o.id}
+                              </b>
+                              <small className="block text-[12px] text-[#5F6678]">
+                                {formatDate(o.on)}
+                              </small>
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                              {l ? `${l.n}, ${l.city}` : o.lab}
+                            </td>
+                            <td style={{ padding: "14px 12px", fontSize: 13.5, color: "#0C1B42" }}>
+                              {o.it.map((i) => (
+                                <div key={i.id} className="leading-snug">
+                                  <span className="font-semibold tabular-nums">{i.q} ×</span>{" "}
+                                  {i.n}
+                                </div>
+                              ))}
+                            </td>
+                            <td
+                              style={{
+                                padding: "14px 12px",
+                                textAlign: "center",
+                                fontSize: 15,
+                                fontWeight: 700,
+                                color: "#0C1B42",
+                              }}
+                              className="tabular-nums whitespace-nowrap"
+                            >
+                              {inr(t.total)}
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
+                              {o.paid ? (
+                                <span
+                                  style={{
+                                    display: "inline-block",
+                                    borderRadius: 999,
+                                    padding: "4px 12px",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    backgroundColor: "#E8F7EE",
+                                    color: "#1B7A43",
+                                  }}
+                                >
+                                  Paid
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPayMethod("Bank transfer");
+                                    setPayModalOrder(o);
+                                  }}
+                                  title="Click to record payment"
+                                  style={{
+                                    display: "inline-block",
+                                    borderRadius: 999,
+                                    padding: "4px 12px",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    backgroundColor: "#FEECEC",
+                                    color: "#B3202C",
+                                  }}
+                                  className="transition hover:brightness-95 cursor-pointer"
+                                >
+                                  Payment due
+                                </button>
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                padding: "14px 12px",
+                                textAlign: "center",
+                                fontSize: 13.5,
+                                fontWeight: 500,
+                                color: "#0C1B42",
+                              }}
+                            >
+                              {ORDER_STATUSES[o.s]}
+                            </td>
+                            <td
+                              style={{ padding: "14px 12px", textAlign: "center" }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {/* Aligned fixed-slot Action buttons matching wireframe: [Next Step] [View] [Invoice] */}
+                              <div className="inline-flex items-center justify-center gap-1.5">
+                                <div style={{ width: 124 }} className="shrink-0">
+                                  {o.s < 4 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAdvanceClick(o)}
+                                      style={{
+                                        height: 36,
+                                        width: "100%",
+                                        borderRadius: 8,
+                                        backgroundColor: "#352999",
+                                        color: "#FFFFFF",
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                      }}
+                                      className="px-2 transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer whitespace-nowrap"
+                                    >
+                                      {nextLabel}
+                                    </button>
+                                  ) : (
+                                    <span aria-hidden="true" className="block h-[36px] w-full" />
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewOrder(o)}
+                                  style={{
+                                    height: 36,
+                                    width: 60,
+                                    borderRadius: 8,
+                                    border: "1px solid #352999",
+                                    backgroundColor: "#FFFFFF",
+                                    color: "#352999",
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                  }}
+                                  className="shrink-0 transition hover:bg-[#EEF2FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                >
+                                  View
+                                </button>
+                                <div style={{ width: 68 }} className="shrink-0">
+                                  {l && (
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadGstInvoicePdf(o, l)}
+                                      style={{
+                                        height: 36,
+                                        width: "100%",
+                                        borderRadius: 8,
+                                        border: "1px solid #D5DAE3",
+                                        backgroundColor: "#FFFFFF",
+                                        color: "#0C1B42",
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                      }}
+                                      className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                    >
+                                      Invoice
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
-          <div className="vmart-table-wrap vmart-table-wide">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Test</th>
-                  <th className="py-2.5 pr-3">Outlab</th>
-                  <th className="py-2.5 pr-3">SAC / GST</th>
-                  <th className="py-2.5 pr-3">Report in</th>
-                  <th className="py-2.5 pr-3">Outlab rate</th>
-                  <th className="py-2.5 pr-3">Lab price</th>
-                  <th className="py-2.5 pr-3">Margin</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tests
-                  .filter(
-                    (t) =>
-                      matchesQuery(t.n + t.d, testQ) && (!testOl || t.ol === testOl)
-                  )
-                  .map((t) => {
-                    const ol = getOutlab(t.ol);
-                    return (
-                      <tr key={t.id} className="border-b border-[var(--line)]">
-                        <td className="vmart-card-head py-2.5 pr-3">
-                          <b>{t.n}</b>
-                          <br />
-                          <small className="text-[var(--soft)]">{t.sm}</small>
-                        </td>
-                        <td data-label="Outlab" className="py-2.5 pr-3">
-                          {ol?.n}, {ol?.city}
-                        </td>
-                        <td data-label="SAC / GST" className="py-2.5 pr-3">
-                          {t.sac}, {t.g}%
-                        </td>
-                        <td data-label="Report in" className="py-2.5 pr-3">
-                          {t.days} {t.days === 1 ? "day" : "days"}
-                        </td>
-                        <td data-label="Outlab rate" className="py-2.5 pr-3">{inr(t.c)}</td>
-                        <td data-label="Lab price" className="py-2.5 pr-3">
-                          {t.p == null ? "Not set" : inr(t.p)}
-                        </td>
-                        <td data-label="Margin" className="py-2.5 pr-3">
-                          {t.p == null ? "—" : inr(t.p - t.c)}
-                        </td>
-                        <td data-label="Status" className="py-2.5 pr-3">
-                          {t.p == null ? (
-                            <span className="rounded bg-[var(--sun)] px-2 py-0.5 text-xs font-bold text-[var(--onsun)]">
-                              Needs price
-                            </span>
-                          ) : (
-                            <span
-                              className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
-                                t.on ? "" : "text-[var(--bad)]"
-                              }`}
-                            >
-                              {t.on ? "Active" : "Inactive"}
-                            </span>
-                          )}
-                        </td>
-                        <td className="vmart-card-actions py-2.5">
-                          <div className="flex gap-1.5">
-                            {t.p == null ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPriceModal(t);
-                                  setPriceInput("");
-                                }}
-                                className="rounded-lg bg-[var(--sun)] px-3 py-1.5 font-bold text-[var(--onsun)] cursor-pointer"
-                              >
-                                Set lab price
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openTestForm(t)}
-                                className="rounded-lg border border-[var(--main)] px-3 py-1.5 font-semibold text-[var(--main)] cursor-pointer"
-                              >
-                                Edit
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => toggleTest(t.id)}
-                              className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                            >
-                              {t.on ? "Hide" : "Show"}
-                            </button>
-                          </div>
+            {/* Record Payment Modal */}
+            {payModalOrder && (
+              <Modal
+                open={Boolean(payModalOrder)}
+                title={`Record payment · ${payModalOrder.id}`}
+                onClose={() => setPayModalOrder(null)}
+              >
+                <div className="grid gap-4">
+                  <p className="text-sm text-[#4F5870]">
+                    Confirm manual payment received for{" "}
+                    <b className="text-[#0C1B42]">{payModalOrder.id}</b> (
+                    <b className="text-[#0C1B42] tabular-nums">
+                      {inr(getOrderTotals(payModalOrder).total)}
+                    </b>
+                    ).
+                  </p>
+                  <label className="grid gap-1.5 text-sm font-semibold text-[#0C1B42]">
+                    Payment method
+                    <select
+                      value={payMethod}
+                      onChange={(e) => setPayMethod(e.target.value)}
+                      style={{
+                        height: 42,
+                        border: "1px solid #D0D5DD",
+                        borderRadius: 8,
+                        padding: "0 12px",
+                        fontSize: 14,
+                      }}
+                      className="bg-white font-normal text-[#0C1B42]"
+                    >
+                      <option value="Bank transfer">Bank transfer</option>
+                      <option value="UPI">UPI</option>
+                      <option value="NEFT / RTGS">NEFT / RTGS</option>
+                      <option value="Cheque">Cheque</option>
+                      <option value="Cash">Cash</option>
+                    </select>
+                  </label>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setPayModalOrder(null)}
+                      style={{
+                        minHeight: 40,
+                        border: "1px solid #D5DAE3",
+                        borderRadius: 8,
+                        padding: "0 16px",
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: "#0C1B42",
+                      }}
+                      className="bg-white hover:bg-[#F1F2F6] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        recordMaterialPayment(payModalOrder.id, payMethod);
+                        setPayModalOrder(null);
+                      }}
+                      style={{
+                        minHeight: 40,
+                        backgroundColor: "#352999",
+                        color: "#FFFFFF",
+                        borderRadius: 8,
+                        padding: "0 18px",
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                      }}
+                      className="hover:bg-[#2B217D] cursor-pointer"
+                    >
+                      Confirm paid
+                    </button>
+                  </div>
+                </div>
+              </Modal>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* TESTS & PRICES */}
+      {/* TESTS & PRICES */}
+      {activeTab === "prices" && (() => {
+        const filteredTests = tests.filter(
+          (t) => matchesQuery(t.n + " " + t.d + " " + t.sm, testQ) && (!testOl || t.ol === testOl)
+        );
+        const liveCount = tests.filter((t) => t.on && t.p !== null).length;
+        const needsPriceCount = tests.filter((t) => t.p === null).length;
+        const hiddenCount = tests.filter((t) => !t.on).length;
+        const hasTestFilters = Boolean(testQ.trim()) || Boolean(testOl);
+
+        return (
+          <div
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+            }}
+            className="flex flex-col gap-4"
+          >
+            {/* Title & Actions */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1
+                  style={{
+                    fontSize: 30,
+                    fontWeight: 700,
+                    letterSpacing: "-0.025em",
+                    color: "#0C1B42",
+                    lineHeight: 1.15,
+                  }}
+                >
+                  Tests/services and prices
+                </h1>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: 50,
+                    height: 3,
+                    backgroundColor: "#BA8835",
+                    marginTop: 10,
+                    borderRadius: 2,
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadBlob(
+                      "tests-template.csv",
+                      buildCsvBlob([
+                        ["Test name", "Department", "Sample and storage", "Report in days", "Outlab rate", "Lab price"],
+                        ["Sample test", "Molecular", "EDTA blood 2-8 C", 3, 1000, 1400],
+                      ])
+                    )
+                  }
+                  style={{
+                    minHeight: 40,
+                    border: "1px solid #D5DAE3",
+                    backgroundColor: "#FFFFFF",
+                    color: "#0C1B42",
+                    borderRadius: 8,
+                    padding: "0 14px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
+                >
+                  CSV template
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCsvModal({
+                      open: true,
+                      kind: "test",
+                      outlabId: testOl || outs[0]?.id || "",
+                    })
+                  }
+                  style={{
+                    minHeight: 40,
+                    border: "1px solid #D5DAE3",
+                    backgroundColor: "#FFFFFF",
+                    color: "#0C1B42",
+                    borderRadius: 8,
+                    padding: "0 14px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
+                >
+                  Import CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTestForm()}
+                  style={{
+                    minHeight: 40,
+                    backgroundColor: "#352999",
+                    color: "#FFFFFF",
+                    borderRadius: 8,
+                    padding: "0 16px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                  }}
+                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
+                >
+                  <Plus size={16} strokeWidth={2.3} />
+                  <span>Add test/service</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Toolbar */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 10,
+                padding: "12px 14px",
+              }}
+              className="flex flex-col gap-3 shadow-[0_1px_2px_rgba(12,27,66,0.03)] lg:flex-row lg:items-center"
+            >
+              <div className="relative flex flex-1 min-w-0 items-center">
+                <Search
+                  size={16}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 text-[#5F6678]"
+                />
+                <input
+                  type="search"
+                  value={testQ}
+                  onChange={(e) => setTestQ(e.target.value)}
+                  placeholder="Test or department"
+                  aria-label="Search tests or departments"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                  }}
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={testOl}
+                  onChange={(e) => setTestOl(e.target.value)}
+                  aria-label="Filter by outlab"
+                  style={{
+                    height: 40,
+                    border: "1px solid #D0D5DD",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 13.5,
+                    backgroundColor: "#FFFFFF",
+                    padding: "0 12px",
+                  }}
+                  className="min-w-[190px] font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="">All outlabs</option>
+                  {outs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.n}, {o.city}
+                    </option>
+                  ))}
+                </select>
+                <span
+                  style={{
+                    height: 36,
+                    borderRadius: 999,
+                    padding: "0 13px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    backgroundColor: "#352999",
+                    color: "#FFFFFF",
+                  }}
+                  className="inline-flex items-center gap-1.5 tabular-nums"
+                >
+                  All {tests.length}
+                </span>
+                <span
+                  style={{
+                    height: 36,
+                    borderRadius: 999,
+                    padding: "0 13px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    backgroundColor: "#E8F7EE",
+                    color: "#1B7A43",
+                  }}
+                  className="inline-flex items-center gap-1.5 tabular-nums"
+                >
+                  Live {liveCount}
+                </span>
+                {needsPriceCount > 0 && (
+                  <span
+                    style={{
+                      height: 36,
+                      borderRadius: 999,
+                      padding: "0 13px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      backgroundColor: "#FFF4D6",
+                      color: "#9A6700",
+                    }}
+                    className="inline-flex items-center gap-1.5 tabular-nums"
+                  >
+                    Needs price {needsPriceCount}
+                  </span>
+                )}
+                {hiddenCount > 0 && (
+                  <span
+                    style={{
+                      height: 36,
+                      borderRadius: 999,
+                      padding: "0 13px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      backgroundColor: "#F1F2F6",
+                      color: "#5F6678",
+                    }}
+                    className="inline-flex items-center gap-1.5 tabular-nums"
+                  >
+                    Hidden {hiddenCount}
+                  </span>
+                )}
+                {hasTestFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTestQ("");
+                      setTestOl("");
+                    }}
+                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    className="rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Tests Table */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 12,
+                overflow: "hidden",
+                boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)",
+              }}
+            >
+              <div className="overflow-x-auto">
+                <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Outlab</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>SAC / GST</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Report in</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Lab price</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Margin</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 204 }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTests.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
+                          No tests/services match your current filters.
                         </td>
                       </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                    ) : (
+                      filteredTests.map((t) => {
+                        const ol = getOutlab(t.ol);
+                        return (
+                          <tr
+                            key={t.id}
+                            style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }}
+                            className="transition-colors hover:bg-[#F7F9FC]"
+                          >
+                            <td style={{ padding: "14px 14px" }}>
+                              <b className="block text-[14px] font-semibold text-[#0C1B42]">{t.n}</b>
+                              <small className="block text-[12px] text-[#5F6678]">{t.sm}</small>
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                              {ol ? `${ol.n}, ${ol.city}` : t.ol}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13, color: "#4F5870" }} className="tabular-nums whitespace-nowrap">
+                              {t.sac}, {t.g}%
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="whitespace-nowrap">
+                              {t.days} {t.days === 1 ? "day" : "days"}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 600, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                              {inr(t.c)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                              {t.p == null ? <span className="text-[#9A6700] font-medium">Not set</span> : inr(t.p)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13.5, color: t.p == null ? "#5F6678" : "#1B7A43", fontWeight: 600 }} className="tabular-nums whitespace-nowrap">
+                              {t.p == null ? "—" : inr(t.p - t.c)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center" }}>
+                              {t.p == null ? (
+                                <span style={{ display: "inline-block", borderRadius: 999, padding: "4px 11px", fontSize: 12, fontWeight: 600, backgroundColor: "#FFF4D6", color: "#9A6700" }} className="whitespace-nowrap">
+                                  Needs price
+                                </span>
+                              ) : t.on ? (
+                                <span style={{ display: "inline-block", borderRadius: 999, padding: "4px 11px", fontSize: 12, fontWeight: 600, backgroundColor: "#E8F7EE", color: "#1B7A43" }}>
+                                  Active
+                                </span>
+                              ) : (
+                                <span style={{ display: "inline-block", borderRadius: 999, padding: "4px 11px", fontSize: 12, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#5F6678" }}>
+                                  Hidden
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: "14px 14px", textAlign: "center" }}>
+                              <div className="inline-flex items-center justify-center gap-2">
+                                {t.p == null ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPriceModal(t);
+                                      setPriceInput("");
+                                    }}
+                                    style={{ height: 38, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                    className="transition hover:bg-[#2B217D] whitespace-nowrap cursor-pointer"
+                                  >
+                                    Set lab price
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openTestForm(t)}
+                                    aria-label={`Edit ${t.n}`}
+                                    title="Edit test/service"
+                                    style={{
+                                      width: 40,
+                                      height: 40,
+                                      borderRadius: 999,
+                                      border: "1px solid #D5DAE3",
+                                      backgroundColor: "#FFFFFF",
+                                      color: "#0C1B42",
+                                    }}
+                                    className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                  >
+                                    <Pencil size={16} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (t.on && !window.confirm(`Hide "${t.n}" from labs?`)) return;
+                                    toggleTest(t.id);
+                                  }}
+                                  aria-label={t.on ? `Hide ${t.n}` : `Show ${t.n}`}
+                                  title={t.on ? "Hide test/service" : "Show test/service"}
+                                  style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 999,
+                                    border: t.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                    backgroundColor: t.on ? "#FFFFFF" : "#EEF2FA",
+                                    color: t.on ? "#0C1B42" : "#352999",
+                                  }}
+                                  className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
+                                    t.on
+                                      ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
+                                      : "hover:bg-[#352999] hover:text-white"
+                                  }`}
+                                >
+                                  {t.on ? <CircleMinus size={16} /> : <Eye size={16} />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ALL TEST ORDERS */}
-      {activeTab === "all-test-orders" && (
-        <div>
-          <h1 className="mb-4 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-            Test/service <span className="vmart-highlight">orders</span>
-          </h1>
-          {(() => {
-            const allSamples = orders
-              .filter((o) => o.k === "t")
-              .flatMap((o) => o.sm);
-            return (
-              <KpiRow
-                items={[
-                  {
-                    label: "Total samples",
-                    value: allSamples.length,
-                    active: toSt === "",
-                    onClick: () => setToSt(""),
-                  },
-                  {
-                    label: "In progress",
-                    value: allSamples.filter((s) => s.s >= 0 && s.s < 4).length,
-                    active: toSt === "in-progress",
-                    onClick: () =>
-                      setToSt((v) => (v === "in-progress" ? "" : "in-progress")),
-                  },
-                  {
-                    label: "Reports ready",
-                    value: allSamples.filter((s) => s.s === 4).length,
-                    active: toSt === "4",
-                    onClick: () => setToSt((v) => (v === "4" ? "" : "4")),
-                  },
-                  {
-                    label: "Ordered",
-                    value: allSamples.filter((s) => s.s === 0).length,
-                    active: toSt === "0",
-                    onClick: () => setToSt((v) => (v === "0" ? "" : "0")),
-                  },
-                ]}
-              />
-            );
-          })()}
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={toQ}
-                onChange={(e) => setToQ(e.target.value)}
-                placeholder="Sample, lab, outlab or test"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Status
-              <select
-                value={toSt}
-                onChange={(e) => setToSt(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              >
-                <option value="">All statuses</option>
-                <option value="in-progress">In progress (not ready)</option>
-                {SAMPLE_STATUSES.map((s, idx) => (
-                  <option key={s} value={String(idx)}>
-                    {s}
-                  </option>
-                ))}
-                <option value="-1">Rejected</option>
-              </select>
-            </label>
-          </div>
+      {activeTab === "all-test-orders" && (() => {
+        const filteredSamples = allSamples.filter(({ order, sample }) => {
+          const l = getLab(order.lab);
+          const o = getOutlab(sample.ol);
+          return (
+            matchesQuery(
+              sample.sid + " " + order.id + " " + (l?.n || "") + " " + (o?.n || "") + " " + sample.n,
+              toQ
+            ) &&
+            (!toSt ||
+              (toSt === "in-progress"
+                ? sample.s >= 0 && sample.s < 4
+                : String(sample.s) === toSt))
+          );
+        });
+        const totalSamples = allSamples.length;
+        const orderedCount = allSamples.filter((x) => x.sample.s === 0).length;
+        const inProgressCount = allSamples.filter((x) => x.sample.s >= 0 && x.sample.s < 4).length;
+        const readyCount = allSamples.filter((x) => x.sample.s === 4).length;
+        const rejectedCount = allSamples.filter((x) => x.sample.s < 0).length;
+        const hasToFilters = Boolean(toQ.trim()) || Boolean(toSt);
 
-          <div className="vmart-table-wrap vmart-table-wide">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Sample</th>
-                  <th className="py-2.5 pr-3">Lab</th>
-                  <th className="py-2.5 pr-3">Test/service</th>
-                  <th className="py-2.5 pr-3">Outlab</th>
-                  <th className="py-2.5 pr-3">Lab price (+{defaultTestGstRate}% GST)</th>
-                  <th className="py-2.5 pr-3">Outlab rate</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allSamples
-                  .filter(({ order, sample }) => {
-                    const l = getLab(order.lab);
-                    const o = getOutlab(sample.ol);
-                    return (
-                      matchesQuery(
-                        sample.sid +
-                          order.id +
-                          (l?.n || "") +
-                          (o?.n || "") +
-                          sample.n,
-                        toQ
-                      ) &&
-                  (!toSt ||
-                    (toSt === "in-progress"
-                      ? sample.s >= 0 && sample.s < 4
-                      : String(sample.s) === toSt))
-                    );
-                  })
-                  .map(({ order, sample }) => {
-                    const l = getLab(order.lab);
-                    const o = getOutlab(sample.ol);
-                    return (
-                      <tr key={sample.sid} className="border-b border-[var(--line)]">
-                        <td className="vmart-card-head py-2.5 pr-3">
-                          <b className="block">{sample.sid}</b>
-                          <small className="block text-[var(--soft)]">
-                            {order.id} · {formatDate(order.on)}
-                          </small>
-                        </td>
-                        <td data-label="Lab" className="py-2.5 pr-3">
-                          {l?.n}, {l?.city}
-                        </td>
-                        <td data-label="Test/service" className="py-2.5 pr-3">{sample.n}</td>
-                        <td data-label="Outlab" className="py-2.5 pr-3">
-                          {o?.n}, {o?.city}
-                        </td>
-                        <td data-label="Lab price" className="py-2.5 pr-3">{inr(sample.p)}</td>
-                        <td data-label="Outlab rate" className="py-2.5 pr-3">{inr(sample.c)}</td>
-                        <td data-label="Status" className="py-2.5 pr-3">{getSampleStatusLabel(sample)}</td>
-                        <td className="vmart-card-actions py-2.5">
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setViewOrder(order)}
-                              className="min-h-[44px] rounded-lg border border-[var(--main)] px-3.5 py-2 font-semibold text-[var(--main)] cursor-pointer"
-                            >
-                              View
-                            </button>
-                          </div>
+        return (
+          <div
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+            }}
+            className="flex flex-col gap-4"
+          >
+            {/* Title */}
+            <div>
+              <h1
+                style={{
+                  fontSize: 30,
+                  fontWeight: 700,
+                  letterSpacing: "-0.025em",
+                  color: "#0C1B42",
+                  lineHeight: 1.15,
+                }}
+              >
+                Test/service orders
+              </h1>
+              <div
+                aria-hidden="true"
+                style={{
+                  width: 50,
+                  height: 3,
+                  backgroundColor: "#BA8835",
+                  marginTop: 10,
+                  borderRadius: 2,
+                }}
+              />
+            </div>
+
+            {/* Filter Toolbar */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 10,
+                padding: "12px 14px",
+              }}
+              className="flex flex-col gap-3 shadow-[0_1px_2px_rgba(12,27,66,0.03)]"
+            >
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1.5fr_1fr]">
+                <div className="relative flex min-w-0 items-center">
+                  <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 text-[#5F6678]" />
+                  <input
+                    type="search"
+                    value={toQ}
+                    onChange={(e) => setToQ(e.target.value)}
+                    placeholder="Sample, lab, outlab or test"
+                    aria-label="Search test/service orders"
+                    style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={toSt}
+                  onChange={(e) => setToSt(e.target.value)}
+                  aria-label="Filter by sample status"
+                  style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
+                  className="font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="">All statuses</option>
+                  <option value="in-progress">In progress (not ready)</option>
+                  {SAMPLE_STATUSES.map((s, idx) => (
+                    <option key={s} value={String(idx)}>
+                      {s}
+                    </option>
+                  ))}
+                  <option value="-1">Rejected</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: "", label: "All", count: totalSamples },
+                  { id: "0", label: "Ordered", count: orderedCount },
+                  { id: "in-progress", label: "In progress", count: inProgressCount },
+                  { id: "4", label: "Reports ready", count: readyCount },
+                  ...(rejectedCount > 0 ? [{ id: "-1", label: "Rejected", count: rejectedCount }] : []),
+                ].map((chip) => {
+                  const active = toSt === chip.id;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setToSt((v) => (chip.id === "" ? "" : v === chip.id ? "" : chip.id))}
+                      aria-pressed={active}
+                      style={{
+                        height: 36,
+                        borderRadius: 999,
+                        padding: "0 14px",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        color: active ? "#FFFFFF" : "#0C1B42",
+                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                      }}
+                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                    >
+                      <span>{chip.label}</span>
+                      <span>{chip.count}</span>
+                    </button>
+                  );
+                })}
+                {hasToFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToQ("");
+                      setToSt("");
+                    }}
+                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    className="ml-auto rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Test/service Orders Table */}
+            <div
+              style={{
+                backgroundColor: "#FFFFFF",
+                border: "1px solid #E5E7EC",
+                borderRadius: 12,
+                overflow: "hidden",
+                boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)",
+              }}
+            >
+              <div className="overflow-x-auto">
+                <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Sample</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Lab</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test/service</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Outlab</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>
+                        Lab price (+{defaultTestGstRate}% GST)
+                      </th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 96 }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSamples.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
+                          No test/service orders match.
                         </td>
                       </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                    ) : (
+                      filteredSamples.map(({ order, sample }) => {
+                        const l = getLab(order.lab);
+                        const o = getOutlab(sample.ol);
+                        return (
+                          <tr
+                            key={sample.sid}
+                            onClick={() => setViewOrder(order)}
+                            style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }}
+                            className="transition-colors hover:bg-[#F7F9FC] cursor-pointer"
+                          >
+                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
+                              <b className="block text-[14px] font-bold text-[#0C1B42]">{sample.sid}</b>
+                              <small className="block text-[12px] text-[#5F6678]">
+                                {order.id} · {formatDate(order.on)}
+                              </small>
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                              {l ? `${l.n}, ${l.city}` : order.lab}
+                            </td>
+                            <td style={{ padding: "14px 12px", fontSize: 13.5, fontWeight: 500, color: "#0C1B42" }}>
+                              {sample.n}
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                              {o ? `${o.n}, ${o.city}` : sample.ol}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                              {inr(sample.p)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 600, color: "#4F5870" }} className="tabular-nums whitespace-nowrap">
+                              {inr(sample.c)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center" }}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  borderRadius: 999,
+                                  padding: "4px 11px",
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  backgroundColor:
+                                    sample.s < 0
+                                      ? "#FEECEC"
+                                      : sample.s === 4
+                                      ? "#E8F7EE"
+                                      : "#EEF2FA",
+                                  color:
+                                    sample.s < 0
+                                      ? "#B3202C"
+                                      : sample.s === 4
+                                      ? "#1B7A43"
+                                      : "#352999",
+                                }}
+                                className="whitespace-nowrap"
+                              >
+                                {getSampleStatusLabel(sample)}
+                              </span>
+                            </td>
+                            <td style={{ padding: "14px 14px", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => setViewOrder(order)}
+                                style={{ height: 36, width: 64, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600 }}
+                                className="transition hover:bg-[#EEF2FA] cursor-pointer"
+                              >
+                                View
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* LABS */}
-      {activeTab === "labs" && (
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-              Partner <span className="vmart-highlight">labs</span>
-            </h1>
-            <button
-              type="button"
-              onClick={() => openLabForm()}
-              className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
-            >
-              Add lab
-            </button>
-          </div>
-          <KpiRow
-            items={[
-              {
-                label: "Total labs",
-                value: labs.length,
-                active: labSrc === "",
-                onClick: () => setLabSrc(""),
-              },
-              {
-                label: "B2B clients",
-                value: labs.filter((l) => l.src === "b2b").length,
-                active: labSrc === "b2b",
-                onClick: () => setLabSrc((v) => (v === "b2b" ? "" : "b2b")),
-              },
-              {
-                label: "Admin added",
-                value: labs.filter((l) => l.src === "admin").length,
-                active: labSrc === "admin",
-                onClick: () => setLabSrc((v) => (v === "admin" ? "" : "admin")),
-              },
-              {
-                label: "Due from labs",
-                value: inr(labs.reduce((sum, l) => sum + getLabDue(l.id), 0)),
-              },
-            ]}
-          />
+      {activeTab === "labs" && (() => {
+        const filteredLabs = labs.filter(
+          (l) => matchesQuery(l.n + " " + l.city + " " + l.code, labQ) && (!labSrc || l.src === labSrc)
+        );
+        const b2bCount = labs.filter((l) => l.src === "b2b").length;
+        const adminCount = labs.filter((l) => l.src === "admin").length;
+        const hasLabFilters = Boolean(labQ.trim()) || Boolean(labSrc);
 
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:max-w-[520px]">
-            <label className="grid gap-1 text-sm font-semibold">
-              Search
-              <input
-                type="search"
-                value={labQ}
-                onChange={(e) => setLabQ(e.target.value)}
-                placeholder="Name, city or code"
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">
-              Source
-              <select
-                value={labSrc}
-                onChange={(e) => setLabSrc(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
+        return (
+          <div
+            style={{
+              maxWidth: 1280,
+              margin: "0 auto",
+              fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+            }}
+            className="flex flex-col gap-4"
+          >
+            {/* Title & Add lab */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.025em", color: "#0C1B42", lineHeight: 1.15 }}>
+                  Labs
+                </h1>
+                <div aria-hidden="true" style={{ width: 50, height: 3, backgroundColor: "#BA8835", marginTop: 10, borderRadius: 2 }} />
+              </div>
+              <button
+                type="button"
+                onClick={() => openLabForm()}
+                style={{ minHeight: 40, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+                className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
               >
-                <option value="">All labs</option>
-                <option value="b2b">AVMLabs B2B clients</option>
-                <option value="admin">Added by Admin</option>
-              </select>
-            </label>
-          </div>
+                <Plus size={16} strokeWidth={2.3} />
+                <span>Add lab</span>
+              </button>
+            </div>
 
-          <div className="vmart-table-wrap">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Lab</th>
-                  <th className="py-2.5 pr-3">Source</th>
-                  <th className="py-2.5 pr-3">GSTIN</th>
-                  <th className="py-2.5 pr-3">Credit limit</th>
-                  <th className="py-2.5 pr-3">Due</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {labs
-                  .filter(
-                    (l) =>
-                      matchesQuery(l.n + l.city + l.code, labQ) &&
-                      (!labSrc || l.src === labSrc)
-                  )
-                  .map((l) => (
-                    <tr key={l.id} className="border-b border-[var(--line)]">
-                      <td className="vmart-card-head py-2.5 pr-3">
-                        <b className="block">{l.n}</b>
-                        <small className="block text-[var(--soft)]">
-                          {l.code} · {l.city} ({l.state})
-                        </small>
-                      </td>
-                      <td data-label="Source" className="py-2.5 pr-3">
-                        {l.src === "b2b" ? "AVMLabs B2B client" : "Added by Admin"}
-                      </td>
-                      <td data-label="GSTIN" className="py-2.5 pr-3 tabular-nums">{l.gst || "Not given"}</td>
-                      <td data-label="Credit limit" className="py-2.5 pr-3">
-                        {l.lim ? inr(l.lim) : "Pay now only"}
-                      </td>
-                      <td data-label="Due" className="py-2.5 pr-3">{inr(getLabDue(l.id))}</td>
-                      <td data-label="Status" className="py-2.5 pr-3">
-                        <span
-                          className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
-                            l.on ? "" : "text-[var(--bad)]"
-                          }`}
-                        >
-                          {l.on ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-                      <td className="vmart-card-actions py-2.5">
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openLabForm(l)}
-                            className="rounded-lg border border-[var(--main)] px-3 py-1.5 font-semibold text-[var(--main)] cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleLab(l.id)}
-                            className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                          >
-                            {l.on ? "Deactivate" : "Activate"}
-                          </button>
-                        </div>
-                      </td>
+            {/* Filter Toolbar */}
+            <div
+              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EC", borderRadius: 10, padding: "12px 14px" }}
+              className="flex flex-col gap-3 shadow-[0_1px_2px_rgba(12,27,66,0.03)] lg:flex-row lg:items-center"
+            >
+              <div className="relative flex flex-1 min-w-0 items-center">
+                <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 text-[#5F6678]" />
+                <input
+                  type="search"
+                  value={labQ}
+                  onChange={(e) => setLabQ(e.target.value)}
+                  placeholder="Name, city or code"
+                  aria-label="Search labs by name, city, or code"
+                  style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={labSrc}
+                  onChange={(e) => setLabSrc(e.target.value)}
+                  aria-label="Filter labs by source"
+                  style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
+                  className="font-medium focus:border-[#352999] focus:outline-none"
+                >
+                  <option value="">All labs</option>
+                  <option value="b2b">AVMLabs B2B clients</option>
+                  <option value="admin">Added by Admin</option>
+                </select>
+                {[
+                  { id: "", label: "All", count: labs.length },
+                  { id: "b2b", label: "B2B clients", count: b2bCount },
+                  { id: "admin", label: "Added by Admin", count: adminCount },
+                ].map((chip) => {
+                  const active = labSrc === chip.id;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setLabSrc((v) => (chip.id === "" ? "" : v === chip.id ? "" : chip.id))}
+                      aria-pressed={active}
+                      style={{
+                        height: 36,
+                        borderRadius: 999,
+                        padding: "0 14px",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        color: active ? "#FFFFFF" : "#0C1B42",
+                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                      }}
+                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                    >
+                      <span>{chip.label}</span>
+                      <span>{chip.count}</span>
+                    </button>
+                  );
+                })}
+                {hasLabFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLabQ("");
+                      setLabSrc("");
+                    }}
+                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    className="rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Labs Table */}
+            <div style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EC", borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)" }}>
+              <div className="overflow-x-auto">
+                <table style={{ width: "100%", minWidth: 960, borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Lab</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Source</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>GSTIN</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Credit limit</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Due</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 124 }}>Action</th>
                     </tr>
-                  ))}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {filteredLabs.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
+                          No labs match your current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredLabs.map((l) => {
+                        const labDue = getLabDue(l.id);
+                        return (
+                          <tr key={l.id} style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }} className="transition-colors hover:bg-[#F7F9FC]">
+                            <td style={{ padding: "14px 14px" }}>
+                              <b className="block text-[14px] font-semibold text-[#0C1B42]">{l.n}</b>
+                              <small className="block text-[12px] text-[#5F6678]">
+                                {l.code}, {l.city}
+                              </small>
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                              {l.src === "b2b" ? "AVMLabs B2B client" : "Added by Admin"}
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13, color: "#4F5870" }} className="tabular-nums font-mono">
+                              {l.gst || "Not given"}
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                              {l.lim ? inr(l.lim) : "Pay now only"}
+                            </td>
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 14, fontWeight: 700, color: labDue > 0 ? "#B3202C" : "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                              {inr(labDue)}
+                            </td>
+                            <td style={{ padding: "14px 10px", textAlign: "center" }}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  borderRadius: 999,
+                                  padding: "4px 11px",
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  backgroundColor: l.on ? "#E8F7EE" : "#FEECEC",
+                                  color: l.on ? "#1B7A43" : "#B3202C",
+                                }}
+                              >
+                                {l.on ? "Active" : "Inactive"}
+                              </span>
+                            </td>
+                            <td style={{ padding: "14px 14px", textAlign: "center" }}>
+                              <div className="inline-flex items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openLabForm(l)}
+                                  aria-label={`Edit ${l.n}`}
+                                  title="Edit lab"
+                                  style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 999,
+                                    border: "1px solid #D5DAE3",
+                                    backgroundColor: "#FFFFFF",
+                                    color: "#0C1B42",
+                                  }}
+                                  className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (l.on && !window.confirm(`Deactivate "${l.n}"? It will not be able to sign in until reactivated.`)) return;
+                                    toggleLab(l.id);
+                                  }}
+                                  aria-label={l.on ? `Deactivate ${l.n}` : `Activate ${l.n}`}
+                                  title={l.on ? "Deactivate lab" : "Activate lab"}
+                                  style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 999,
+                                    border: l.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                    backgroundColor: l.on ? "#FFFFFF" : "#EEF2FA",
+                                    color: l.on ? "#0C1B42" : "#352999",
+                                  }}
+                                  className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
+                                    l.on
+                                      ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
+                                      : "hover:bg-[#352999] hover:text-white"
+                                  }`}
+                                >
+                                  {l.on ? <CircleMinus size={16} /> : <Eye size={16} />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* OUTLABS */}
       {activeTab === "outlabs" && (
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-              Partner <span className="vmart-highlight">outlabs</span>
-            </h1>
+        <div
+          style={{
+            maxWidth: 1280,
+            margin: "0 auto",
+            fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+          }}
+          className="flex flex-col gap-4"
+        >
+          {/* Title & Onboard outlab */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.025em", color: "#0C1B42", lineHeight: 1.15 }}>
+                Outlabs
+              </h1>
+              <div aria-hidden="true" style={{ width: 50, height: 3, backgroundColor: "#BA8835", marginTop: 10, borderRadius: 2 }} />
+            </div>
             <button
               type="button"
               onClick={() => openOutlabForm()}
-              className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+              style={{ minHeight: 40, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+              className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
             >
-              Onboard outlab
+              <Plus size={16} strokeWidth={2.3} />
+              <span>Onboard outlab</span>
             </button>
           </div>
-          <KpiRow
-            items={[
-              {
-                label: "Total outlabs",
-                value: outs.length,
-              },
-              {
-                label: "Active outlabs",
-                value: outs.filter((o) => o.on).length,
-              },
-              {
-                label: "Tests listed",
-                value: tests.length,
-              },
-              {
-                label: "Payable to outlabs",
-                value: inr(
-                  orders
-                    .filter((o) => o.k === "t")
-                    .flatMap((o) => o.sm)
-                    .filter((s) => s.s === 4)
-                    .reduce((sum, s) => sum + s.c, 0)
-                ),
-              },
-            ]}
-          />
 
-          <div className="vmart-table-wrap">
-            <table className="vmart-table">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-left text-[var(--soft)]">
-                  <th className="py-2.5 pr-3">Outlab</th>
-                  <th className="py-2.5 pr-3">Accreditation</th>
-                  <th className="py-2.5 pr-3">Tests</th>
-                  <th className="py-2.5 pr-3">Payable</th>
-                  <th className="py-2.5 pr-3">Status</th>
-                  <th className="py-2.5">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outs.map((o) => {
-                  const liveCount = tests.filter(
-                    (t) => t.ol === o.id && t.p != null && t.on
-                  ).length;
-                  const payable = allSamples
-                    .filter((z) => z.sample.ol === o.id && z.sample.s === 4)
-                    .reduce((a, z) => a + z.sample.c, 0);
-                  return (
-                    <tr key={o.id} className="border-b border-[var(--line)]">
-                      <td className="vmart-card-head py-2.5 pr-3">
-                        <b>{o.n}</b>
-                        <br />
-                        <small className="text-[var(--soft)]">
-                          {o.city}, {o.state}
-                        </small>
-                      </td>
-                      <td data-label="Accreditation" className="py-2.5 pr-3">{o.ac}</td>
-                      <td data-label="Tests" className="py-2.5 pr-3">{liveCount} live</td>
-                      <td data-label="Payable" className="py-2.5 pr-3">{inr(payable)}</td>
-                      <td data-label="Status" className="py-2.5 pr-3">
-                        <span
-                          className={`rounded bg-[var(--tint)] px-2 py-0.5 text-xs font-semibold ${
-                            o.on ? "" : "text-[var(--bad)]"
-                          }`}
-                        >
-                          {o.on ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-                      <td className="vmart-card-actions py-2.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTestOl(o.id);
-                              setTestQ("");
-                              setActiveTab("prices");
-                            }}
-                            className="rounded-lg border border-[var(--main)] px-3 py-1.5 font-semibold text-[var(--main)] cursor-pointer"
-                          >
-                            Tests and prices
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openOutlabForm(o)}
-                            className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleOutlab(o.id)}
-                            className="rounded-lg border border-[var(--line)] px-3 py-1.5 font-semibold cursor-pointer"
-                          >
-                            {o.on ? "Deactivate" : "Activate"}
-                          </button>
-                        </div>
+          {/* Outlabs Table */}
+          <div style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EC", borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)" }}>
+            <div className="overflow-x-auto">
+              <table style={{ width: "100%", minWidth: 940, borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                    <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Accreditation</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Tests</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Payable</th>
+                    <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
+                    <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 256 }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {outs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
+                        No outlabs onboarded yet.
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ) : (
+                    outs.map((o) => {
+                      const liveCount = tests.filter((t) => t.ol === o.id && t.p != null && t.on).length;
+                      const payable = allSamples
+                        .filter((z) => z.sample.ol === o.id && z.sample.s === 4)
+                        .reduce((a, z) => a + z.sample.c, 0);
+                      return (
+                        <tr key={o.id} style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }} className="transition-colors hover:bg-[#F7F9FC]">
+                          <td style={{ padding: "14px 14px" }}>
+                            <b className="block text-[14px] font-semibold text-[#0C1B42]">{o.n}</b>
+                            <small className="block text-[12px] text-[#5F6678]">
+                              {o.city}, {o.state}
+                            </small>
+                          </td>
+                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            {o.ac}
+                          </td>
+                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums">
+                            {liveCount} live
+                          </td>
+                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            {inr(payable)}
+                          </td>
+                          <td style={{ padding: "14px 10px", textAlign: "center" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                borderRadius: 999,
+                                padding: "4px 11px",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                backgroundColor: o.on ? "#E8F7EE" : "#FEECEC",
+                                color: o.on ? "#1B7A43" : "#B3202C",
+                              }}
+                            >
+                              {o.on ? "Active" : "Inactive"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "14px 14px", textAlign: "center" }}>
+                            <div className="inline-flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTestOl(o.id);
+                                  setTestQ("");
+                                  setActiveTab("prices");
+                                }}
+                                style={{ height: 38, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                className="transition hover:bg-[#EEF2FA] whitespace-nowrap cursor-pointer"
+                              >
+                                Tests and prices
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openOutlabForm(o)}
+                                aria-label={`Edit ${o.n}`}
+                                title="Edit outlab"
+                                style={{
+                                  width: 40,
+                                  height: 40,
+                                  borderRadius: 999,
+                                  border: "1px solid #D5DAE3",
+                                  backgroundColor: "#FFFFFF",
+                                  color: "#0C1B42",
+                                }}
+                                className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                              >
+                                <Pencil size={16} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (o.on && !window.confirm(`Deactivate "${o.n}"? It will not be able to sign in and its tests will disappear for labs.`)) return;
+                                  toggleOutlab(o.id);
+                                }}
+                                aria-label={o.on ? `Deactivate ${o.n}` : `Activate ${o.n}`}
+                                title={o.on ? "Deactivate outlab" : "Activate outlab"}
+                                style={{
+                                  width: 40,
+                                  height: 40,
+                                  borderRadius: 999,
+                                  border: o.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                  backgroundColor: o.on ? "#FFFFFF" : "#EEF2FA",
+                                  color: o.on ? "#0C1B42" : "#352999",
+                                }}
+                                className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
+                                  o.on
+                                    ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
+                                    : "hover:bg-[#352999] hover:text-white"
+                                }`}
+                              >
+                                {o.on ? <CircleMinus size={16} /> : <Eye size={16} />}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
+
         </div>
       )}
 

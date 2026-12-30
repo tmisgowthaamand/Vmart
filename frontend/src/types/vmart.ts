@@ -53,7 +53,7 @@ export interface LabTest {
   d: string; // department
   sm: string; // sample & storage
   sac: string; // SAC code
-  g: number; // GST % (18%)
+  g: number; // GST % (dynamic from API)
   days: number;
   c: number; // outlab rate (cost to AVMLabs)
   p: number | null; // lab price (null until Admin sets it)
@@ -97,7 +97,7 @@ export interface TestSample {
   n: string;
   sm: string;
   sac: string;
-  g: number; // GST % (18%)
+  g: number; // GST % (dynamic from API)
   ol: string;
   p: number; // lab price excl GST
   c: number; // outlab rate excl GST
