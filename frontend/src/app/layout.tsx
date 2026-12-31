@@ -31,7 +31,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "VMart — AVMLabs B2B Store & Referral Testing Portal",
+  title: "VMart — AVMLabs",
   description:
     "One-stop marketplace for diagnostic labs: order materials and outsourced tests with GST billing, credit management, and report tracking.",
   icons: {
