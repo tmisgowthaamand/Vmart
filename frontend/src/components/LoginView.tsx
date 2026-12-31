@@ -154,7 +154,7 @@ export function LoginView() {
         setErrorMsg("");
         setInfoMsg("");
         try {
-          const res = await apiSendOtp(trimmedId);
+          const res = await apiSendOtp(trimmedId, role);
           setOtpSent(true);
           setInfoMsg(res.message || "OTP sent to your registered mobile.");
         } catch (err: unknown) {
@@ -174,7 +174,7 @@ export function LoginView() {
 
       setLoading(true);
       setErrorMsg("");
-      const res = await verifyOtpWithApi(trimmedId, otpCode.trim());
+      const res = await verifyOtpWithApi(trimmedId, otpCode.trim(), role);
       setLoading(false);
       if (!res.ok) {
         setErrorMsg(res.error || "Invalid or expired OTP.");
@@ -190,7 +190,7 @@ export function LoginView() {
     setLoading(true);
     setErrorMsg("");
     setInfoMsg("");
-    const res = await signInWithApi(trimmedId, password);
+    const res = await signInWithApi(trimmedId, password, role);
     setLoading(false);
     if (!res.ok) {
       setErrorMsg(res.error || "Invalid User ID or password.");

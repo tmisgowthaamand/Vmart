@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CATEGORIES, CATEGORY_ICONS, getCategory } from "@/lib/constants";
 import { resolveMaterialPhoto } from "@/lib/materialPhotos";
@@ -417,42 +417,66 @@ export function TubeRack({
     );
   }
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const nudge = (delta: number) => {
+    scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
   return (
-    <div className="vmart-marquee-viewport">
-      <div className="vmart-marquee-track">
-        {[...CATEGORIES, ...CATEGORIES].map((c, idx) => {
-          const active = selectedCategory === c.id;
-          const isClone = idx >= CATEGORIES.length;
-          const iconNode =
-            CATEGORY_LUCIDE_ICONS[c.id] || CATEGORY_LUCIDE_ICONS.blood;
-          return (
-            <button
-              key={`${c.id}-${idx}`}
-              type="button"
-              tabIndex={isClone ? -1 : 0}
-              aria-hidden={isClone || undefined}
-              onClick={() => onSelectCategory?.(active ? "" : c.id)}
-              aria-pressed={active}
-              className={`vmart-cat-tile vmart-btn-tap flex w-[112px] shrink-0 flex-col items-center gap-2 rounded-2xl border px-2.5 py-3 text-center text-[12px] leading-tight cursor-pointer sm:w-[122px] ${
-                active
-                  ? "border-[var(--ink)] bg-[var(--lavender-soft)] font-bold text-[var(--ink)] shadow-[0_6px_16px_-8px_rgba(25,8,48,0.22)]"
-                  : "border-[var(--line)] bg-white font-medium text-[var(--ink)]"
-              }`}
-            >
-              <span
-                style={{
-                  backgroundColor: active ? "#190830" : `${c.color}20`,
-                  color: active ? "#e5c6fd" : c.color,
-                }}
-                className="vmart-cat-icon grid h-11 w-11 place-items-center rounded-xl sm:h-12 sm:w-12"
+    <div className="grid grid-cols-[40px_minmax(0,1fr)_40px] items-center gap-2">
+      <button
+        type="button"
+        aria-label="Scroll categories left"
+        onClick={() => nudge(-260)}
+        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#352999] hover:text-[#352999] cursor-pointer"
+      >
+        <span aria-hidden="true" className="text-lg leading-none">‹</span>
+      </button>
+
+      <div
+        ref={scrollRef}
+        className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div className="flex w-max gap-2.5 py-0.5">
+          {CATEGORIES.map((c) => {
+            const active = selectedCategory === c.id;
+            const iconNode =
+              CATEGORY_LUCIDE_ICONS[c.id] || CATEGORY_LUCIDE_ICONS.blood;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onSelectCategory?.(active ? "" : c.id)}
+                aria-pressed={active}
+                className={`flex w-[112px] shrink-0 flex-col items-center gap-2 rounded-xl border px-2.5 py-3 text-center text-[12px] leading-tight transition-colors cursor-pointer sm:w-[120px] ${
+                  active
+                    ? "border-[#352999] bg-[#EEF2FA] font-semibold text-[#352999]"
+                    : "border-[#E5E7EC] bg-white font-medium text-[#0C1B42] hover:border-[#352999] hover:bg-[#FAFAF8]"
+                }`}
               >
-                {iconNode}
-              </span>
-              <span className="line-clamp-2 min-h-[2.3em]">{c.name}</span>
-            </button>
-          );
-        })}
+                <span
+                  className={`grid h-10 w-10 place-items-center rounded-lg ${
+                    active ? "text-[#352999]" : "text-[#4F5870]"
+                  }`}
+                >
+                  {iconNode}
+                </span>
+                <span className="line-clamp-2 min-h-[2.3em]">{c.name}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
+
+      <button
+        type="button"
+        aria-label="Scroll categories right"
+        onClick={() => nudge(260)}
+        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#352999] hover:text-[#352999] cursor-pointer"
+      >
+        <span aria-hidden="true" className="text-lg leading-none">›</span>
+      </button>
     </div>
   );
 }

@@ -7,14 +7,19 @@ namespace VMart.Core.DTOs;
 // ---------- Auth ----------
 public record LoginRequest(
     [Required, MaxLength(128)] string UserCode,
-    [Required, MaxLength(128)] string Password
+    [Required, MaxLength(128)] string Password,
+    [MaxLength(32)] string? Role = null
 );
 
-public record OtpSendRequest([Required, MaxLength(128)] string UserCode);
+public record OtpSendRequest(
+    [Required, MaxLength(128)] string UserCode,
+    [MaxLength(32)] string? Role = null
+);
 
 public record OtpVerifyRequest(
     [Required, MaxLength(128)] string UserCode,
-    [Required, MaxLength(12)] string OtpCode
+    [Required, MaxLength(12)] string OtpCode,
+    [MaxLength(32)] string? Role = null
 );
 
 public record RefreshRequest([Required, MaxLength(256)] string RefreshToken);

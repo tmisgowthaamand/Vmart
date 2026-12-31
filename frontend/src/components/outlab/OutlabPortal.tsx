@@ -737,7 +737,7 @@ export function OutlabPortal() {
                       <th className="px-4 py-3.5">Patient</th>
                       <th className="px-4 py-3.5">Test</th>
                       <th className="px-4 py-3.5">Sent by</th>
-                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5 text-center">Status</th>
                       <th className="px-4 py-3.5 text-right">Report</th>
                     </tr>
                   </thead>
@@ -784,7 +784,7 @@ export function OutlabPortal() {
                           <td className="px-4 py-3.5 align-top text-[#4F5870]">
                             {lab ? `${lab.n}, ${lab.city}` : order.lab}
                           </td>
-                          <td className="px-4 py-3.5 align-top">
+                          <td className="px-4 py-3.5 align-top text-center">
                             {sample.s < 0 ? (
                               <div>
                                 <span
@@ -1125,9 +1125,9 @@ export function OutlabPortal() {
                       <th className="px-4 py-3.5">Test</th>
                       <th className="px-4 py-3.5">Department</th>
                       <th className="px-4 py-3.5">Sample</th>
-                      <th className="px-4 py-3.5">Report in</th>
+                      <th className="px-4 py-3.5 text-right">Report in</th>
                       <th className="px-4 py-3.5 text-right">Your rate</th>
-                      <th className="px-4 py-3.5 text-center">GST</th>
+                      <th className="px-4 py-3.5 text-right">GST</th>
                       <th className="px-4 py-3.5 text-center">Status</th>
                       <th className="px-4 py-3.5 text-right">Action</th>
                     </tr>
@@ -1143,13 +1143,13 @@ export function OutlabPortal() {
                         </td>
                         <td className="px-4 py-3.5 text-[#4F5870]">{t.d}</td>
                         <td className="px-4 py-3.5 text-[#4F5870]">{t.sm}</td>
-                        <td className="px-4 py-3.5 whitespace-nowrap text-[#4F5870]">
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap text-[#4F5870]">
                           {t.days} {t.days === 1 ? "day" : "days"}
                         </td>
                         <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#0C1B42] whitespace-nowrap">
                           {inr(t.c)}
                         </td>
-                        <td className="px-4 py-3.5 text-center tabular-nums text-[#4F5870]">
+                        <td className="px-4 py-3.5 text-right tabular-nums text-[#4F5870]">
                           {t.g}%
                         </td>
                         <td className="px-4 py-3.5 text-center whitespace-nowrap">

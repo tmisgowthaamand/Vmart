@@ -232,30 +232,35 @@ export interface ApiLoginResponse {
 
 export async function apiLogin(
   userCode: string,
-  password: string
+  password: string,
+  role?: UserRole
 ): Promise<ApiLoginResponse> {
   const data = await apiRequest<ApiLoginResponse>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ userCode, password }),
+    body: JSON.stringify({ userCode, password, role }),
   });
   setTokens(data.accessToken, data.refreshToken);
   return data;
 }
 
-export async function apiSendOtp(userCode: string): Promise<{ message: string }> {
+export async function apiSendOtp(
+  userCode: string,
+  role?: UserRole
+): Promise<{ message: string }> {
   return apiRequest<{ message: string }>("/auth/otp/send", {
     method: "POST",
-    body: JSON.stringify({ userCode }),
+    body: JSON.stringify({ userCode, role }),
   });
 }
 
 export async function apiVerifyOtp(
   userCode: string,
-  otpCode: string
+  otpCode: string,
+  role?: UserRole
 ): Promise<ApiLoginResponse> {
   const data = await apiRequest<ApiLoginResponse>("/auth/otp/verify", {
     method: "POST",
-    body: JSON.stringify({ userCode, otpCode }),
+    body: JSON.stringify({ userCode, otpCode, role }),
   });
   setTokens(data.accessToken, data.refreshToken);
   return data;

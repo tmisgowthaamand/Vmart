@@ -523,10 +523,10 @@ export function AdminPortal() {
                   <table style={{ width: "100%", borderCollapse: "collapse" }}>
                     <thead>
                       <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Test</th>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab</th>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab rate</th>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "left" }}>Test</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "left" }}>Outlab</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "right" }}>Outlab rate</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "right" }}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -534,17 +534,17 @@ export function AdminPortal() {
                         const ol = getOutlab(t.ol);
                         return (
                           <tr key={t.id} style={{ borderTop: "1px solid #F1F2F6" }}>
-                            <td style={{ padding: "22px 24px", fontWeight: 700, fontSize: 15, color: "#0C1B42", textAlign: "center" }}>
+                            <td style={{ padding: "18px 24px", fontWeight: 700, fontSize: 15, color: "#0C1B42", textAlign: "left" }}>
                               {t.n}
                             </td>
-                            <td style={{ padding: "22px 24px", fontSize: 14.5, color: "#4F5870", textAlign: "center" }}>
+                            <td style={{ padding: "18px 24px", fontSize: 14.5, color: "#4F5870", textAlign: "left" }}>
                               {ol?.n}, {ol?.city}
                             </td>
-                            <td className="tabular-nums" style={{ padding: "22px 24px", fontSize: 15, fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>
+                            <td className="tabular-nums" style={{ padding: "18px 24px", fontSize: 15, fontWeight: 600, color: "#0C1B42", textAlign: "right" }}>
                               {inr(t.c)}
                             </td>
-                            <td style={{ padding: "22px 24px", textAlign: "center" }}>
-                              <div className="flex justify-center">
+                            <td style={{ padding: "18px 24px", textAlign: "right" }}>
+                              <div className="flex justify-end">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -667,18 +667,18 @@ export function AdminPortal() {
                   <table style={{ width: "100%", borderCollapse: "collapse" }}>
                     <thead>
                       <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Material</th>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Stock</th>
-                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "left" }}>Material</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "right" }}>Stock</th>
+                        <th style={{ padding: "14px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "right" }}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {lowStockMats.map((m) => (
                         <tr key={m.id} style={{ borderTop: "1px solid #F1F2F6" }}>
-                          <td style={{ padding: "18px 24px", fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>{m.n}</td>
-                          <td style={{ padding: "18px 24px", fontWeight: 700, color: "#B3202C", textAlign: "center" }}>{m.st}</td>
-                          <td style={{ padding: "18px 24px", textAlign: "center" }}>
-                            <div className="flex justify-center">
+                          <td style={{ padding: "16px 24px", fontWeight: 600, color: "#0C1B42", textAlign: "left" }}>{m.n}</td>
+                          <td className="tabular-nums" style={{ padding: "16px 24px", fontWeight: 700, color: "#B3202C", textAlign: "right" }}>{m.st}</td>
+                          <td style={{ padding: "16px 24px", textAlign: "right" }}>
+                            <div className="flex justify-end">
                               <button
                                 type="button"
                                 onClick={() => openMaterialForm(m)}
@@ -2550,16 +2550,16 @@ export function AdminPortal() {
                   >
                     <thead>
                       <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
-                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 120 }}>
+                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left", width: 120 }}>
                           Order
                         </th>
-                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 185 }}>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left", width: 185 }}>
                           Lab
                         </th>
                         <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>
                           Materials
                         </th>
-                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 130, whiteSpace: "nowrap" }}>
+                        <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 130, whiteSpace: "nowrap" }}>
                           Total (incl. GST)
                         </th>
                         <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 146 }}>
@@ -2568,7 +2568,7 @@ export function AdminPortal() {
                         <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 150 }}>
                           Status
                         </th>
-                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 288 }}>
+                        <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 288 }}>
                           Action
                         </th>
                       </tr>
@@ -2595,7 +2595,7 @@ export function AdminPortal() {
                             }}
                             className="transition-colors hover:bg-[#F7F9FC] cursor-pointer"
                           >
-                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
+                            <td style={{ padding: "14px 14px", textAlign: "left" }}>
                               <b className="block text-[14px] font-bold text-[#0C1B42]">
                                 {o.id}
                               </b>
@@ -2603,7 +2603,7 @@ export function AdminPortal() {
                                 {formatDate(o.on)}
                               </small>
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                               {l ? `${l.n}, ${l.city}` : o.lab}
                             </td>
                             <td style={{ padding: "14px 12px", fontSize: 13.5, color: "#0C1B42" }}>
@@ -2617,7 +2617,7 @@ export function AdminPortal() {
                             <td
                               style={{
                                 padding: "14px 12px",
-                                textAlign: "center",
+                                textAlign: "right",
                                 fontSize: 15,
                                 fontWeight: 700,
                                 color: "#0C1B42",
@@ -3094,13 +3094,13 @@ export function AdminPortal() {
                   <thead>
                     <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
                       <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Outlab</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Report in</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Lab price</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Margin</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Report in</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Outlab rate</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Lab price</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Margin</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
-                      <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 128 }}>Action</th>
+                      <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 128 }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3123,22 +3123,22 @@ export function AdminPortal() {
                               <b className="block text-[14px] font-semibold text-[#0C1B42]">{t.n}</b>
                               <small className="block text-[12px] text-[#5F6678]">{t.sm}</small>
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                               {ol ? `${ol.n}, ${ol.city}` : t.ol}
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 13.5, color: "#0C1B42" }} className="whitespace-nowrap">
                               {t.days} {t.days === 1 ? "day" : "days"}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 600, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 14, fontWeight: 600, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                               {inr(t.c)}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                               {t.p == null ? <span className="text-[#9A6700] font-medium">Not set</span> : inr(t.p)}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13.5, color: t.p == null ? "#5F6678" : "#1B7A43", fontWeight: 600 }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 13.5, color: t.p == null ? "#5F6678" : "#1B7A43", fontWeight: 600 }} className="tabular-nums whitespace-nowrap">
                               {t.p == null ? "—" : inr(t.p - t.c)}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
                               {t.p == null ? (
                                 <span style={{ display: "inline-block", borderRadius: 999, padding: "4px 11px", fontSize: 12, fontWeight: 600, backgroundColor: "#FFF4D6", color: "#9A6700" }} className="whitespace-nowrap">
                                   Needs price
@@ -3153,8 +3153,8 @@ export function AdminPortal() {
                                 </span>
                               )}
                             </td>
-                            <td style={{ padding: "14px 14px", textAlign: "center" }}>
-                              <div className="inline-flex items-center justify-center gap-2">
+                            <td style={{ padding: "14px 16px", textAlign: "right" }}>
+                              <div className="inline-flex items-center justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={() => openTestForm(t)}
@@ -3370,16 +3370,16 @@ export function AdminPortal() {
                 <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse" }}>
                   <thead>
                     <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
-                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Sample</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Lab</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Sample</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Lab</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test/service</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Outlab</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>
                         Lab price (+{defaultTestGstRate}% GST)
                       </th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
+                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Outlab rate</th>
                       <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
-                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 96 }}>Action</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 96 }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3400,25 +3400,25 @@ export function AdminPortal() {
                             style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }}
                             className="transition-colors hover:bg-[#F7F9FC] cursor-pointer"
                           >
-                            <td style={{ padding: "14px 12px", textAlign: "center" }}>
+                            <td style={{ padding: "14px 14px", textAlign: "left" }}>
                               <b className="block text-[14px] font-bold text-[#0C1B42]">{sample.sid}</b>
                               <small className="block text-[12px] text-[#5F6678]">
                                 {order.id} · {formatDate(order.on)}
                               </small>
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                               {l ? `${l.n}, ${l.city}` : order.lab}
                             </td>
                             <td style={{ padding: "14px 12px", fontSize: 13.5, fontWeight: 500, color: "#0C1B42" }}>
                               {sample.n}
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                               {o ? `${o.n}, ${o.city}` : sample.ol}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 10px", textAlign: "right", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                               {inr(sample.p)}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 600, color: "#4F5870" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 10px", textAlign: "right", fontSize: 14, fontWeight: 600, color: "#4F5870" }} className="tabular-nums whitespace-nowrap">
                               {inr(sample.c)}
                             </td>
                             <td style={{ padding: "14px 10px", textAlign: "center" }}>
@@ -3447,7 +3447,7 @@ export function AdminPortal() {
                                 {getSampleStatusLabel(sample)}
                               </span>
                             </td>
-                            <td style={{ padding: "14px 14px", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+                            <td style={{ padding: "14px 14px", textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                               <button
                                 type="button"
                                 onClick={() => setViewOrder(order)}
@@ -3587,12 +3587,12 @@ export function AdminPortal() {
                   <thead>
                     <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
                       <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Lab</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Source</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>GSTIN</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Credit limit</th>
-                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Due</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Source</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>GSTIN</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Credit limit</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Due</th>
                       <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
-                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 124 }}>Action</th>
+                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 124 }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3613,16 +3613,16 @@ export function AdminPortal() {
                                 {l.code}, {l.city}
                               </small>
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                               {l.src === "b2b" ? "AVMLabs B2B client" : "Added by Admin"}
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13, color: "#4F5870" }} className="tabular-nums font-mono">
+                            <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13, color: "#4F5870" }} className="tabular-nums font-mono">
                               {l.gst || "Not given"}
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                               {l.lim ? inr(l.lim) : "Pay now only"}
                             </td>
-                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 14, fontWeight: 700, color: labDue > 0 ? "#B3202C" : "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 14, fontWeight: 700, color: labDue > 0 ? "#B3202C" : "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                               {inr(labDue)}
                             </td>
                             <td style={{ padding: "14px 10px", textAlign: "center" }}>
@@ -3640,8 +3640,8 @@ export function AdminPortal() {
                                 {l.on ? "Active" : "Inactive"}
                               </span>
                             </td>
-                            <td style={{ padding: "14px 14px", textAlign: "center" }}>
-                              <div className="inline-flex items-center justify-center gap-2">
+                            <td style={{ padding: "14px 14px", textAlign: "right" }}>
+                              <div className="inline-flex items-center justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={() => openLabForm(l)}
@@ -3734,11 +3734,11 @@ export function AdminPortal() {
                 <thead>
                   <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
                     <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
-                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Accreditation</th>
-                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Tests</th>
-                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Payable</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Accreditation</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Tests</th>
+                    <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Payable</th>
                     <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
-                    <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 256 }}>Action</th>
+                    <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 256 }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3762,13 +3762,13 @@ export function AdminPortal() {
                               {o.city}, {o.state}
                             </small>
                           </td>
-                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
+                          <td style={{ padding: "14px 12px", textAlign: "left", fontSize: 13.5, color: "#0C1B42" }}>
                             {o.ac}
                           </td>
-                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums">
+                          <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 13.5, color: "#0C1B42" }} className="tabular-nums">
                             {liveCount} live
                           </td>
-                          <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
+                          <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 14, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
                             {inr(payable)}
                           </td>
                           <td style={{ padding: "14px 10px", textAlign: "center" }}>
@@ -3786,8 +3786,8 @@ export function AdminPortal() {
                               {o.on ? "Active" : "Inactive"}
                             </span>
                           </td>
-                          <td style={{ padding: "14px 14px", textAlign: "center" }}>
-                            <div className="inline-flex items-center justify-center gap-2">
+                          <td style={{ padding: "14px 14px", textAlign: "right" }}>
+                            <div className="inline-flex items-center justify-end gap-2">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3857,18 +3857,48 @@ export function AdminPortal() {
 
       {/* BRAND / LOGO */}
       {activeTab === "brand" && (
-        <div>
-          <h1 className="mb-5 font-[var(--font-display)] text-[24px] font-bold uppercase tracking-[-0.03em] text-[var(--ink)] sm:text-[30px]">
-            <span className="vmart-highlight">Logo</span>
-          </h1>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-xs">
-              <h2 className="text-lg font-semibold tracking-[-0.01em]">AVMLabs / VSoft Logo</h2>
+        <div
+          style={{
+            maxWidth: 1280,
+            margin: "0 auto",
+            fontFamily: "var(--font-geist), var(--font-inter), sans-serif",
+          }}
+          className="flex flex-col gap-5"
+        >
+          <div>
+            <h1
+              style={{
+                fontSize: 30,
+                fontWeight: 700,
+                letterSpacing: "-0.025em",
+                color: "#0C1B42",
+                lineHeight: 1.15,
+              }}
+            >
+              Logo and colours
+            </h1>
+            <div
+              aria-hidden="true"
+              style={{
+                width: 50,
+                height: 3,
+                backgroundColor: "#BA8835",
+                marginTop: 10,
+                borderRadius: 2,
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
+            <div className="flex flex-col gap-3.5 rounded-xl border border-[#E5E7EC] bg-white p-5 sm:p-6">
+              <h2 className="text-[18px] font-bold tracking-[-0.015em] text-[#0C1B42]">
+                AVMLabs logo
+              </h2>
               <div>
                 <BrandLogo />
               </div>
-              <label className="grid gap-1 text-sm font-semibold">
-                Upload replacement logo (PNG, JPG or SVG)
+              <label className="grid gap-1.5 text-sm font-semibold text-[#0C1B42]">
+                Choose the logo file (PNG, JPG or SVG)
                 <input
                   type="file"
                   accept="image/*"
@@ -3881,32 +3911,55 @@ export function AdminPortal() {
                     };
                     r.readAsDataURL(f);
                   }}
-                  className="rounded-lg border border-[var(--line)] bg-[var(--bg)] p-2 font-normal"
+                  className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white p-2 text-sm font-normal text-[#0C1B42] file:mr-3 file:rounded-md file:border file:border-[#E5E7EC] file:bg-[#F1F2F6] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
                 />
               </label>
               <div>
                 <button
                   type="button"
                   onClick={() => setLogoUrl(VSOFT_LOGO_URL)}
-                  className="rounded-lg border border-[var(--main)] px-3.5 py-2 text-sm font-semibold text-[var(--main)] cursor-pointer"
+                  className="inline-flex min-h-[42px] items-center rounded-lg border border-[#352999] bg-white px-4 py-2 text-sm font-semibold text-[#352999] transition-colors hover:bg-[#EEF2FA] cursor-pointer"
                 >
-                  Reset to VSoft default logo
+                  Remove logo
                 </button>
               </div>
-              <small className="text-xs text-[var(--soft)]">
-                Current logo: {logoUrl.startsWith("data:") ? "Custom uploaded image" : logoUrl.slice(0, 80)}
+              <small className="mt-auto text-xs text-[#5F6678]">
+                Current logo:{" "}
+                {logoUrl.startsWith("data:")
+                  ? "Custom uploaded image"
+                  : logoUrl.slice(0, 80)}
               </small>
             </div>
 
-            <div className="grid gap-3 rounded-xl border border-[var(--line)] bg-white p-5 shadow-xs">
-              <h2 className="text-lg font-semibold tracking-[-0.01em]">Brand Colours</h2>
-              <div className="flex gap-3">
-                <span className="h-16 w-16 rounded-lg bg-[var(--main)] shadow-sm" />
-                <span className="h-16 w-16 rounded-lg bg-[var(--sun)] shadow-sm" />
+            <div className="flex flex-col gap-3.5 rounded-xl border border-[#E5E7EC] bg-white p-5 sm:p-6">
+              <h2 className="text-[18px] font-bold tracking-[-0.015em] text-[#0C1B42]">
+                Colours taken from the logo
+              </h2>
+              <div className="flex items-center gap-3.5">
+                <div className="flex flex-col items-center gap-1.5">
+                  <span
+                    className="h-[72px] w-[72px] rounded-[10px] border border-[#E5E7EC]"
+                    style={{ backgroundColor: "#352999" }}
+                  />
+                  <span className="text-[11px] font-semibold tabular-nums text-[#5F6678]">
+                    #352999
+                  </span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <span
+                    className="h-[72px] w-[72px] rounded-[10px] border border-[#E5E7EC]"
+                    style={{ backgroundColor: "#BA8835" }}
+                  />
+                  <span className="text-[11px] font-semibold tabular-nums text-[#5F6678]">
+                    #BA8835
+                  </span>
+                </div>
               </div>
-              <p className="text-sm text-[var(--soft)]">
-                Primary purple (#4c2a85 / #190830) styles the sign-in panel, links, and headings.
-                Accent gold (#f5b718) highlights primary actions and active tabs.
+              <p className="text-sm leading-relaxed text-[#4F5870]">
+                The first colours the primary buttons, table headers, active
+                filter chips, and links. The second highlights active tab
+                underlines, page title rules, and key accents across Admin, Lab,
+                and Outlab portals.
               </p>
             </div>
           </div>

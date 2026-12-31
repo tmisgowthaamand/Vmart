@@ -77,6 +77,18 @@ public class AuthController : ControllerBase
     // Pre-computed dummy BCrypt hash to equalize login timing when a user does not exist or is inactive
     private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword("dummy-timing-guard-value");
 
+    private static string? NormalizePortalRole(string? role)
+    {
+        var r = (role ?? string.Empty).Trim().ToLowerInvariant();
+        return r switch
+        {
+            "admin" => UserRoles.Admin,
+            "lab" or "client" => UserRoles.Lab,
+            "outlab" => UserRoles.Outlab,
+            _ => null
+        };
+    }
+
     private string HashOtp(string userId, string otpCode)
     {
         var key = _config["Jwt:Secret"] ?? "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
@@ -94,9 +106,13 @@ public class AuthController : ControllerBase
         var code = req.UserCode.Trim();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserCode.ToLower() == code.ToLower());
         var passwordOk = BCrypt.Net.BCrypt.Verify(req.Password, user?.PasswordHash ?? DummyPasswordHash);
-        if (user == null || !user.IsActive || !passwordOk)
+        var hasRoleFilter = !string.IsNullOrWhiteSpace(req.Role);
+        var expectedRole = hasRoleFilter ? NormalizePortalRole(req.Role) : null;
+        var roleOk = !hasRoleFilter || (expectedRole != null && user != null && string.Equals(user.Role, expectedRole, StringComparison.OrdinalIgnoreCase));
+        if (user == null || !user.IsActive || !passwordOk || !roleOk)
         {
-            await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", "LOGIN_FAILED", "User", code, null, HttpContext.Connection.RemoteIpAddress?.ToString());
+            var reason = (user != null && passwordOk && !roleOk) ? "RoleMismatch" : null;
+            await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", "LOGIN_FAILED", "User", code, reason, HttpContext.Connection.RemoteIpAddress?.ToString());
             return Unauthorized(new { message = "Invalid credentials or inactive account." });
         }
 
@@ -123,6 +139,13 @@ public class AuthController : ControllerBase
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserCode.ToLower() == req.UserCode.Trim().ToLower() && u.IsActive);
         if (user == null) return Ok(new { message = "If the account exists, an OTP has been sent." });
+        var hasRoleFilter = !string.IsNullOrWhiteSpace(req.Role);
+        if (hasRoleFilter)
+        {
+            var expectedRole = NormalizePortalRole(req.Role);
+            if (expectedRole == null || !string.Equals(user.Role, expectedRole, StringComparison.OrdinalIgnoreCase))
+                return Ok(new { message = "If the account exists, an OTP has been sent." });
+        }
 
         // 30-second cooldown per user prevents SMS pumping & lockout bypass
         var recentOtp = await _db.OtpCodes
@@ -152,7 +175,17 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<LoginResponse>> VerifyOtp([FromBody] OtpVerifyRequest req)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserCode.ToLower() == req.UserCode.Trim().ToLower() && u.IsActive);
-        if (user == null) return Unauthorized(new { message = "Invalid OTP." });
+        if (user == null) return Unauthorized(new { message = "Invalid credentials or inactive account." });
+        var hasRoleFilter = !string.IsNullOrWhiteSpace(req.Role);
+        if (hasRoleFilter)
+        {
+            var expectedRole = NormalizePortalRole(req.Role);
+            if (expectedRole == null || !string.Equals(user.Role, expectedRole, StringComparison.OrdinalIgnoreCase))
+            {
+                await _audit.LogAsync(user.Id, user.Role, "OTP_FAILED", "User", user.Id, "RoleMismatch", HttpContext.Connection.RemoteIpAddress?.ToString());
+                return Unauthorized(new { message = "Invalid credentials or inactive account." });
+            }
+        }
 
         var activeOtp = await _db.OtpCodes
             .Where(o => o.UserId == user.Id && !o.Used && o.ExpiresAtUtc > DateTime.UtcNow)

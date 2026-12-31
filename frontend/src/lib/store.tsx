@@ -56,8 +56,8 @@ interface VMartContextValue {
   authReady: boolean;
   apiConnected: boolean;
   signIn: (role: UserRole, entityId?: string) => void;
-  signInWithApi: (userCode: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  verifyOtpWithApi: (userCode: string, otpCode: string) => Promise<{ ok: boolean; error?: string }>;
+  signInWithApi: (userCode: string, password: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string }>;
+  verifyOtpWithApi: (userCode: string, otpCode: string, expectedRole?: UserRole) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => void;
 
   // Helpers
@@ -145,9 +145,50 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   const [pics, setPics] = useState<Record<string, string[]>>({});
   const [reportFiles, setReportFiles] = useState<Record<string, File>>({});
   const [cart, setCart] = useState<Record<string, number>>({});
+  const cartLoadedKeyRef = useRef<string | null>(null);
   const [apiConnected, setApiConnected] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Persist Lab cart across page refreshes (scoped per Lab user in sessionStorage)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (user?.role !== "client" || !user.id) {
+      cartLoadedKeyRef.current = null;
+      return;
+    }
+    const key = `vmart_cart_${user.id}`;
+    if (cartLoadedKeyRef.current !== key) {
+      try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, number>;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            setCart(parsed);
+          }
+        }
+      } catch {
+        // Ignore malformed saved cart
+      }
+      cartLoadedKeyRef.current = key;
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (user?.role !== "client" || !user.id) return;
+    const key = `vmart_cart_${user.id}`;
+    if (cartLoadedKeyRef.current !== key) return;
+    try {
+      if (Object.keys(cart).length > 0) {
+        sessionStorage.setItem(key, JSON.stringify(cart));
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart, user]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -296,9 +337,18 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const signInWithApi = async (userCode: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+  const signInWithApi = async (
+    userCode: string,
+    password: string,
+    expectedRole?: UserRole
+  ): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const data = await apiLogin(userCode, password);
+      const data = await apiLogin(userCode, password, expectedRole);
+      if (expectedRole && mapApiRole(data.user.role) !== expectedRole) {
+        apiRequest("/auth/logout", { method: "POST" }).catch(() => {});
+        setAccessToken(null);
+        return { ok: false, error: "Invalid credentials or inactive account." };
+      }
       completeSignIn(data);
       return { ok: true };
     } catch (e: any) {
@@ -306,9 +356,18 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const verifyOtpWithApi = async (userCode: string, otpCode: string): Promise<{ ok: boolean; error?: string }> => {
+  const verifyOtpWithApi = async (
+    userCode: string,
+    otpCode: string,
+    expectedRole?: UserRole
+  ): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const data = await apiVerifyOtp(userCode, otpCode);
+      const data = await apiVerifyOtp(userCode, otpCode, expectedRole);
+      if (expectedRole && mapApiRole(data.user.role) !== expectedRole) {
+        apiRequest("/auth/logout", { method: "POST" }).catch(() => {});
+        setAccessToken(null);
+        return { ok: false, error: "Invalid credentials or inactive account." };
+      }
       completeSignIn(data);
       return { ok: true };
     } catch (e: any) {
@@ -335,9 +394,13 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     setTests([]);
     setPics({});
     setReportFiles({});
+    if (typeof window !== "undefined" && user?.role === "client" && user.id) {
+      sessionStorage.removeItem(`vmart_cart_${user.id}`);
+    }
+    cartLoadedKeyRef.current = null;
     setCart({});
     if (typeof reason === "string" && reason) showToast(reason);
-  }, [apiConnected, showToast]);
+  }, [apiConnected, showToast, user]);
 
   // Auto-logout on HTTP 401 (expired/revoked JWT)
   useEffect(() => {

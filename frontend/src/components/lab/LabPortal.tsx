@@ -141,7 +141,7 @@ export function LabPortal() {
     >
       {/* SHOP MATERIALS */}
       {activeTab === "shop" && (
-        <div>
+        <div className="mx-auto max-w-[1280px]">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#0C1B42] sm:text-[30px]">
@@ -150,13 +150,13 @@ export function LabPortal() {
               <div
                 aria-hidden="true"
                 className="mt-2 rounded-full bg-[#BA8835]"
-                style={{ width: 46, height: 3 }}
+                style={{ width: 50, height: 3 }}
               />
             </div>
             <button
               type="button"
               onClick={() => setActiveTab("cart")}
-              className="min-h-[42px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+              className="min-h-[44px] whitespace-nowrap rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
             >
               Material cart ({Object.keys(cart).length})
             </button>
@@ -210,16 +210,14 @@ export function LabPortal() {
               });
 
             const renderProductCard = (m: Material, idx: number) => {
-              const cat = getCategory(m.c);
               const inCart = cart[m.id] || 0;
               return (
                 <article
                   key={m.id}
                   style={{
-                    borderTopColor: cat.color,
                     animationDelay: `${Math.min(idx, 8) * 30}ms`,
                   }}
-                  className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-2xl border border-[var(--line)] border-t-[4px] bg-white p-2.5 shadow-[var(--shadow-card)] sm:border-t-[5px] sm:p-3.5"
+                  className="vmart-mat-card vmart-slide-card flex min-w-0 flex-col gap-1.5 rounded-xl border border-[#E5E7EC] bg-white p-2.5 sm:p-3.5"
                 >
                   <MaterialThumb
                     materialId={m.id}
@@ -284,7 +282,7 @@ export function LabPortal() {
                       <button
                         type="button"
                         onClick={() => updateCart(m.id, 1)}
-                        className="vmart-btn-tap h-9 w-full rounded-lg bg-[var(--sun)] px-2 text-[12.5px] font-bold text-[var(--onsun)] shadow-xs hover:brightness-95 cursor-pointer sm:h-10 sm:px-3 sm:text-sm"
+                        className="vmart-btn-tap min-h-[44px] w-full rounded-lg bg-[#352999] px-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer sm:px-3 sm:text-sm"
                       >
                         Add to cart
                       </button>
@@ -412,17 +410,11 @@ export function LabPortal() {
                               }}
                               className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
                                 active
-                                  ? "bg-[var(--ink)] font-semibold text-white"
+                                  ? "bg-[#352999] font-semibold text-white"
                                   : "text-[var(--soft)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"
                               }`}
                             >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span
-                                  style={{ backgroundColor: c.color }}
-                                  className="h-2 w-2 shrink-0 rounded-full"
-                                />
-                                <span className="truncate">{c.name}</span>
-                              </span>
+                              <span className="truncate">{c.name}</span>
                               <span className="shrink-0 text-xs tabular-nums opacity-80">
                                 {count}
                               </span>
@@ -538,6 +530,7 @@ export function LabPortal() {
                       </b>{" "}
                       item{list.length === 1 ? "" : "s"}
                       {catFilter ? ` in ${getCategory(catFilter).name}` : " grouped by category"}
+                      <span className="ml-2 text-xs text-[#5F6678]">· Prices exclude GST</span>
                     </span>
                     <div className="flex items-center gap-2">
                       {activeFilterCount > 0 && (
@@ -582,14 +575,10 @@ export function LabPortal() {
                         <div key={cat.id}>
                           <div className="mb-3 flex items-center justify-between border-b border-[var(--line)] pb-2">
                             <div className="flex items-center gap-2.5">
-                              <span
-                                style={{ backgroundColor: cat.color }}
-                                className="h-3 w-3 rounded-full"
-                              />
-                              <h2 className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-[19px]">
+                              <h2 className="text-[17px] font-bold tracking-[-0.02em] text-[#0C1B42] sm:text-[19px]">
                                 {cat.name}
                               </h2>
-                              <span className="rounded-full bg-[var(--lavender-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)] tabular-nums">
+                              <span className="rounded-full bg-[#F1F2F6] px-2.5 py-0.5 text-[11px] font-semibold text-[#4F5870] tabular-nums">
                                 {items.length}
                               </span>
                             </div>
@@ -601,7 +590,7 @@ export function LabPortal() {
                               View only
                             </button>
                           </div>
-                          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3">
+                          <div className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:gap-3.5 md:grid-cols-3">
                             {items.map((m, idx) => renderProductCard(m, idx))}
                           </div>
                         </div>
@@ -610,7 +599,7 @@ export function LabPortal() {
                   ) : (
                     <div
                       key={`${catFilter}-${sortBy}-${stockFilter}-${gstFilter}-${priceFilter}`}
-                      className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3"
+                      className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:gap-3.5 md:grid-cols-3"
                     >
                       {list.map((m, idx) => renderProductCard(m, idx))}
                     </div>
@@ -624,71 +613,108 @@ export function LabPortal() {
 
       {/* MATERIAL CART */}
       {activeTab === "cart" && (
-        <div>
+        <div className="mx-auto max-w-[1280px]">
           {cartItems.length === 0 ? (
-            <div>
-              <h1 className="mb-4 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+            <div className="rounded-xl border border-[#E5E7EC] bg-white px-5 py-10 text-center">
+              <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#0C1B42]">
                 Your material cart is empty
               </h1>
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-5 mt-2 rounded-full bg-[#BA8835]"
+                style={{ width: 50, height: 3 }}
+              />
               <button
                 type="button"
                 onClick={() => setActiveTab("shop")}
-                className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                className="min-h-[44px] rounded-lg bg-[#352999] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
               >
                 Browse materials
               </button>
             </div>
           ) : (
             <div>
-              <h1 className="mb-5 text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Material cart</h1>
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#0C1B42] sm:text-[30px]">
+                    Material cart
+                  </h1>
+                  <div
+                    aria-hidden="true"
+                    className="mt-2 rounded-full bg-[#BA8835]"
+                    style={{ width: 50, height: 3 }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("shop")}
+                  className="min-h-[44px] rounded-lg border border-[#E5E7EC] bg-white px-4 py-2 text-sm font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer"
+                >
+                  ← Continue shopping
+                </button>
+              </div>
               <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_360px]">
-                <div className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white px-4 shadow-xs">
+                <div className="grid gap-3">
                   {cartItems.map((i) => {
                     const m = mats.find((x) => x.id === i.id)!;
                     return (
                       <div
                         key={i.id}
-                        className="flex flex-wrap items-center gap-3 py-3"
+                        className="flex flex-col gap-3 rounded-xl border border-[#E5E7EC] bg-white p-4 sm:flex-row sm:items-stretch sm:justify-between"
                       >
-                        <MaterialThumb
-                          materialId={i.id}
-                          categoryId={m.c}
-                          photos={pics[i.id]}
-                          label={i.n}
-                        />
-                        <div className="min-w-[200px] flex-1">
-                          <h3 className="font-bold">{i.n}</h3>
-                          <span className="text-sm text-[var(--soft)] tabular-nums">
-                            {i.id} · {i.pk}, {inr(i.p)} + {i.g}% GST
-                          </span>
+                        <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                          <MaterialThumb
+                            materialId={i.id}
+                            categoryId={m.c}
+                            photos={pics[i.id]}
+                            label={i.n}
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <h3 className="break-words text-[14.5px] font-bold leading-snug text-[#0C1B42]">
+                              {i.n}
+                            </h3>
+                            <p className="text-xs text-[#5F6678] tabular-nums">
+                              {i.id} · {i.pk}
+                            </p>
+                            <p className="text-xs text-[#5F6678] tabular-nums">
+                              {inr(i.p)} + {i.g}% GST
+                            </p>
+                            <div className="inline-flex items-center rounded-lg border border-[#E5E7EC] bg-white pt-0">
+                              <button
+                                type="button"
+                                onClick={() => updateCart(i.id, -1)}
+                                aria-label={`Decrease quantity of ${i.n}`}
+                                className="h-10 w-10 text-base font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer"
+                              >
+                                −
+                              </button>
+                              <b className="min-w-[34px] text-center text-sm font-semibold text-[#0C1B42] tabular-nums">
+                                {i.q}
+                              </b>
+                              <button
+                                type="button"
+                                onClick={() => updateCart(i.id, 1)}
+                                aria-label={`Increase quantity of ${i.n}`}
+                                className="h-10 w-10 text-base font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1">
+
+                        <div className="flex items-center justify-between border-t border-[#E5E7EC] pt-2.5 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                          <b className="text-[15.5px] font-bold text-[#0C1B42] tabular-nums whitespace-nowrap">
+                            {inr(i.p * i.q)}
+                          </b>
                           <button
                             type="button"
-                            onClick={() => updateCart(i.id, -1)}
-                            className="h-10 w-10 rounded-lg border border-[var(--main)] font-bold text-[var(--main)] cursor-pointer"
+                            onClick={() => removeFromCart(i.id)}
+                            className="min-h-[38px] rounded-lg px-2.5 text-xs font-semibold text-[#B3202C] hover:bg-[#FCECEC] cursor-pointer"
                           >
-                            −
-                          </button>
-                          <b className="min-w-[30px] text-center">{i.q}</b>
-                          <button
-                            type="button"
-                            onClick={() => updateCart(i.id, 1)}
-                            className="h-10 w-10 rounded-lg border border-[var(--main)] font-bold text-[var(--main)] cursor-pointer"
-                          >
-                            +
+                            Remove
                           </button>
                         </div>
-                        <b className="min-w-[90px] text-right">
-                          {inr(i.p * i.q)}
-                        </b>
-                        <button
-                          type="button"
-                          onClick={() => removeFromCart(i.id)}
-                          className="rounded-lg border border-[var(--line)] px-3 py-1.5 text-sm cursor-pointer"
-                        >
-                          Remove
-                        </button>
                       </div>
                     );
                   })}
@@ -705,9 +731,9 @@ export function LabPortal() {
                       }
                     }
                   }}
-                  className="grid gap-3 rounded-xl bg-[var(--tint)] p-5"
+                  className="grid gap-3 rounded-xl border border-[#E5E7EC] bg-white p-5"
                 >
-                  <h2 className="text-xl font-semibold tracking-[-0.015em]">Place order</h2>
+                  <h2 className="text-xl font-bold tracking-[-0.015em] text-[#0C1B42]">Order summary</h2>
                   <p className="text-sm text-[var(--soft)]">
                     Deliver to {currentLab.n}, {currentLab.city},{" "}
                     {currentLab.state}
@@ -730,16 +756,14 @@ export function LabPortal() {
                       className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                     >
                       <option value="now">Pay now</option>
-                      {currentLab.lim > 0 && (
-                        <option value="credit">Add to credit account</option>
-                      )}
+                      <option value="credit">Add to credit account</option>
                     </select>
                   </label>
-                  <small className="text-xs text-[var(--soft)]">
-                    {currentLab.lim > 0
-                      ? `Credit left: ${inr(creditLeft)} of ${inr(currentLab.lim)}`
-                      : "This lab has no credit limit, so orders are paid now."}
-                  </small>
+                  {currentLab.lim > 0 && (
+                    <small className="text-xs text-[var(--soft)]">
+                      Credit left: {inr(creditLeft)} of {inr(currentLab.lim)}
+                    </small>
+                  )}
 
                   <div className="space-y-1 border-t border-[var(--line)] pt-3 text-sm">
                     <div className="flex justify-between">
@@ -771,7 +795,7 @@ export function LabPortal() {
 
                   <button
                     type="submit"
-                    className="min-h-[44px] w-full rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                    className="min-h-[44px] w-full rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
                   >
                     Place material order
                   </button>
@@ -1326,16 +1350,14 @@ export function LabPortal() {
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 >
                   <option value="now">Pay now</option>
-                  {currentLab.lim > 0 && (
-                    <option value="credit">Add to credit account</option>
-                  )}
+                  <option value="credit">Add to credit account</option>
                 </select>
               </label>
-              <small className="text-xs text-[var(--soft)]">
-                {currentLab.lim > 0
-                  ? `Credit left: ${inr(creditLeft)} of ${inr(currentLab.lim)}`
-                  : "This lab has no credit limit, so orders are paid now."}
-              </small>
+              {currentLab.lim > 0 && (
+                <small className="text-xs text-[var(--soft)]">
+                  Credit left: {inr(creditLeft)} of {inr(currentLab.lim)}
+                </small>
+              )}
 
               <button
                 type="submit"
@@ -1796,9 +1818,9 @@ export function LabPortal() {
                           <thead>
                             <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
                               <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Invoice</th>
-                              <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Amount (incl. GST)</th>
+                              <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Amount (incl. GST)</th>
                               <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Payment</th>
-                              <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 290 }}>Action</th>
+                              <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 290 }}>Action</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1808,7 +1830,7 @@ export function LabPortal() {
                                   <b className="block text-[14px] font-bold text-[#0C1B42]">INV-{o.id}</b>
                                   <small className="text-[12px] text-[#5F6678]">{formatDate(o.on)}</small>
                                 </td>
-                                <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 15, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums">
+                                <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 15, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums">
                                   {inr(getOrderTotals(o).total)}
                                 </td>
                                 <td style={{ padding: "14px 12px", textAlign: "center" }}>
@@ -1827,8 +1849,8 @@ export function LabPortal() {
                                   </span>
                                   {o.how && <div className="mt-0.5 text-[11px] text-[#5F6678]">{o.how}</div>}
                                 </td>
-                                <td style={{ padding: "14px 16px", textAlign: "center" }}>
-                                  <div className="inline-flex items-center justify-center gap-1.5">
+                                <td style={{ padding: "14px 16px", textAlign: "right" }}>
+                                  <div className="inline-flex items-center justify-end gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => setViewOrder(o)}
@@ -1934,7 +1956,7 @@ export function LabPortal() {
                     updateCart(photoModal.mat.id, 1);
                     setPhotoModal(null);
                   }}
-                  className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                  className="min-h-[44px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
                 >
                   {cart[photoModal.mat.id]
                     ? `Add one more (${cart[photoModal.mat.id]} in cart)`
@@ -1993,7 +2015,7 @@ export function LabPortal() {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                className="min-h-[44px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
               >
                 Proceed to pay
               </button>
