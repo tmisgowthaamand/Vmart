@@ -449,69 +449,130 @@ export function AdminPortal() {
                 No tests are waiting for pricing.
               </p>
             ) : (
-              <div
-                style={{
-                  marginBottom: 32,
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid #E5E7EC",
-                  borderRadius: 12,
-                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
-                  overflow: "hidden",
-                }}
-                className="vmart-table-wrap"
-              >
-                <table className="vmart-table">
-                  <thead>
-                    <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Test</th>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab</th>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab rate</th>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {waitingTests.map((t) => {
-                      const ol = getOutlab(t.ol);
-                      return (
-                        <tr key={t.id}>
-                          <td className="vmart-card-head" style={{ padding: "22px 24px", fontWeight: 700, fontSize: 15, color: "#0C1B42", textAlign: "center" }}>
+              <>
+                {/* Mobile / Foldable / Tablet compact cards (< 1024px) */}
+                <div className="mb-8 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:hidden">
+                  {waitingTests.map((t) => {
+                    const ol = getOutlab(t.ol);
+                    return (
+                      <div
+                        key={t.id}
+                        style={{
+                          backgroundColor: "#FFFFFF",
+                          border: "1px solid #E5E7EC",
+                          borderRadius: 12,
+                          padding: "14px 16px",
+                          boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                        }}
+                        className="flex flex-col gap-3"
+                      >
+                        <div className="min-w-0">
+                          <b className="block break-words text-[15px] font-bold leading-snug text-[#0C1B42]">
                             {t.n}
-                          </td>
-                          <td data-label="Outlab" style={{ padding: "22px 24px", fontSize: 14.5, color: "#4F5870", textAlign: "center" }}>
-                            {ol?.n}, {ol?.city}
-                          </td>
-                          <td data-label="Outlab rate" className="tabular-nums" style={{ padding: "22px 24px", fontSize: 15, fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>
-                            {inr(t.c)}
-                          </td>
-                          <td className="vmart-card-actions" style={{ padding: "22px 24px", textAlign: "center" }}>
-                            <div className="flex justify-center">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPriceModal(t);
-                                  setPriceInput("");
-                                }}
-                                style={{
-                                  minHeight: 44,
-                                  padding: "0 20px",
-                                  borderRadius: 8,
-                                  backgroundColor: "#352999",
-                                  color: "#FFFFFF",
-                                  fontSize: 14,
-                                  fontWeight: 600,
-                                }}
-                                className="transition hover:bg-[#2B217D] cursor-pointer"
-                              >
-                                Set lab price
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </b>
+                          <span className="mt-1 block text-[13px] text-[#5F6678]">
+                            {ol ? `${ol.n}, ${ol.city}` : t.ol}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 border-t border-[#F1F2F6] pt-2.5">
+                          <div>
+                            <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5F6678]">
+                              Outlab rate
+                            </span>
+                            <b className="text-[15.5px] font-bold text-[#0C1B42] tabular-nums">
+                              {inr(t.c)}
+                            </b>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPriceModal(t);
+                              setPriceInput("");
+                            }}
+                            style={{
+                              minHeight: 38,
+                              padding: "0 14px",
+                              borderRadius: 8,
+                              backgroundColor: "#352999",
+                              color: "#FFFFFF",
+                              fontSize: 13,
+                              fontWeight: 600,
+                            }}
+                            className="shrink-0 whitespace-nowrap transition hover:bg-[#2B217D] cursor-pointer"
+                          >
+                            Set lab price
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop table (>= 1024px) */}
+                <div
+                  style={{
+                    marginBottom: 32,
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #E5E7EC",
+                    borderRadius: 12,
+                    boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                    overflow: "hidden",
+                  }}
+                  className="hidden lg:block"
+                >
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Test</th>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab</th>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Outlab rate</th>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {waitingTests.map((t) => {
+                        const ol = getOutlab(t.ol);
+                        return (
+                          <tr key={t.id} style={{ borderTop: "1px solid #F1F2F6" }}>
+                            <td style={{ padding: "22px 24px", fontWeight: 700, fontSize: 15, color: "#0C1B42", textAlign: "center" }}>
+                              {t.n}
+                            </td>
+                            <td style={{ padding: "22px 24px", fontSize: 14.5, color: "#4F5870", textAlign: "center" }}>
+                              {ol?.n}, {ol?.city}
+                            </td>
+                            <td className="tabular-nums" style={{ padding: "22px 24px", fontSize: 15, fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>
+                              {inr(t.c)}
+                            </td>
+                            <td style={{ padding: "22px 24px", textAlign: "center" }}>
+                              <div className="flex justify-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPriceModal(t);
+                                    setPriceInput("");
+                                  }}
+                                  style={{
+                                    minHeight: 42,
+                                    padding: "0 20px",
+                                    borderRadius: 8,
+                                    backgroundColor: "#352999",
+                                    color: "#FFFFFF",
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                  }}
+                                  className="transition hover:bg-[#2B217D] cursor-pointer"
+                                >
+                                  Set lab price
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
             {/* Low and out of stock section */}
@@ -543,53 +604,104 @@ export function AdminPortal() {
                 <span>All active materials are in stock.</span>
               </div>
             ) : (
-              <div
-                style={{
-                  backgroundColor: "#FFFFFF",
-                  border: "1px solid #E5E7EC",
-                  borderRadius: 12,
-                  boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
-                  overflow: "hidden",
-                }}
-                className="vmart-table-wrap"
-              >
-                <table className="vmart-table">
-                  <thead>
-                    <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Material</th>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Stock</th>
-                      <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lowStockMats.map((m) => (
-                      <tr key={m.id}>
-                        <td className="vmart-card-head" style={{ padding: "18px 24px", fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>{m.n}</td>
-                        <td data-label="Stock" style={{ padding: "18px 24px", fontWeight: 700, color: "#B3202C", textAlign: "center" }}>{m.st}</td>
-                        <td className="vmart-card-actions" style={{ padding: "18px 24px", textAlign: "center" }}>
-                          <div className="flex justify-center">
-                            <button
-                              type="button"
-                              onClick={() => openMaterialForm(m)}
-                              style={{
-                                minHeight: 44,
-                                padding: "0 16px",
-                                borderRadius: 8,
-                                border: "1px solid #352999",
-                                color: "#352999",
-                                fontWeight: 600,
-                              }}
-                              className="hover:bg-[#F1F2F6] cursor-pointer"
-                            >
-                              Edit
-                            </button>
-                          </div>
-                        </td>
+              <>
+                {/* Mobile / Foldable / Tablet compact cards (< 1024px) */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:hidden">
+                  {lowStockMats.map((m) => (
+                    <div
+                      key={m.id}
+                      style={{
+                        backgroundColor: "#FFFFFF",
+                        border: "1px solid #E5E7EC",
+                        borderRadius: 12,
+                        padding: "12px 16px",
+                        boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                      }}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <b className="block truncate text-[14.5px] font-semibold text-[#0C1B42]">
+                          {m.n}
+                        </b>
+                        <span
+                          style={{
+                            color: m.st === 0 ? "#B3202C" : "#9A6700",
+                            backgroundColor: m.st === 0 ? "#FEECEC" : "#FFF4D6",
+                          }}
+                          className="mt-1 inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold tabular-nums"
+                        >
+                          {m.st === 0 ? "Out of stock" : `${m.st} left`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openMaterialForm(m)}
+                        style={{
+                          minHeight: 38,
+                          padding: "0 14px",
+                          borderRadius: 8,
+                          border: "1px solid #352999",
+                          color: "#352999",
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                        className="shrink-0 bg-white hover:bg-[#EEF2FA] cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop table (>= 1024px) */}
+                <div
+                  style={{
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #E5E7EC",
+                    borderRadius: 12,
+                    boxShadow: "0 1px 2px rgba(12, 27, 66, 0.04)",
+                    overflow: "hidden",
+                  }}
+                  className="hidden lg:block"
+                >
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ backgroundColor: "#FFFFFF", borderBottom: "1px solid #E5E7EC" }}>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Material</th>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Stock</th>
+                        <th style={{ padding: "16px 24px", textTransform: "none", fontSize: 13.5, fontWeight: 600, color: "#5F6678", letterSpacing: 0, textAlign: "center" }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {lowStockMats.map((m) => (
+                        <tr key={m.id} style={{ borderTop: "1px solid #F1F2F6" }}>
+                          <td style={{ padding: "18px 24px", fontWeight: 600, color: "#0C1B42", textAlign: "center" }}>{m.n}</td>
+                          <td style={{ padding: "18px 24px", fontWeight: 700, color: "#B3202C", textAlign: "center" }}>{m.st}</td>
+                          <td style={{ padding: "18px 24px", textAlign: "center" }}>
+                            <div className="flex justify-center">
+                              <button
+                                type="button"
+                                onClick={() => openMaterialForm(m)}
+                                style={{
+                                  minHeight: 40,
+                                  padding: "0 16px",
+                                  borderRadius: 8,
+                                  border: "1px solid #352999",
+                                  color: "#352999",
+                                  fontWeight: 600,
+                                }}
+                                className="hover:bg-[#F1F2F6] cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         );
@@ -821,7 +933,7 @@ export function AdminPortal() {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   onClick={() =>
@@ -879,7 +991,7 @@ export function AdminPortal() {
                   type="button"
                   onClick={() => openMaterialForm()}
                   style={{
-                    minHeight: 40,
+                    minHeight: 42,
                     backgroundColor: "#352999",
                     color: "#FFFFFF",
                     borderRadius: 8,
@@ -887,7 +999,7 @@ export function AdminPortal() {
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 sm:col-span-1 cursor-pointer"
                 >
                   <Plus size={16} strokeWidth={2.3} />
                   <span>Add material</span>
@@ -930,54 +1042,57 @@ export function AdminPortal() {
               </div>
 
               {/* Selects + Chips */}
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={matCat}
-                  onChange={(e) => setMatCat(e.target.value)}
-                  aria-label="Filter by category"
-                  style={{
-                    height: 40,
-                    border: "1px solid #D0D5DD",
-                    borderRadius: 8,
-                    color: "#0C1B42",
-                    fontSize: 13.5,
-                    backgroundColor: "#FFFFFF",
-                    padding: "0 12px",
-                  }}
-                  className="min-w-[160px] font-medium focus:border-[#352999] focus:outline-none"
-                >
-                  <option value="">All categories</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+                <div className="grid grid-cols-2 gap-2 lg:flex lg:items-center">
+                  <select
+                    value={matCat}
+                    onChange={(e) => setMatCat(e.target.value)}
+                    aria-label="Filter by category"
+                    style={{
+                      height: 40,
+                      border: "1px solid #D0D5DD",
+                      borderRadius: 8,
+                      color: "#0C1B42",
+                      fontSize: 13.5,
+                      backgroundColor: "#FFFFFF",
+                      padding: "0 10px",
+                    }}
+                    className="w-full min-w-0 font-medium focus:border-[#352999] focus:outline-none lg:w-auto lg:min-w-[160px]"
+                  >
+                    <option value="">All categories</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
 
-                <select
-                  value={matGst}
-                  onChange={(e) => setMatGst(e.target.value)}
-                  aria-label="Filter by GST rate"
-                  style={{
-                    height: 40,
-                    border: "1px solid #D0D5DD",
-                    borderRadius: 8,
-                    color: "#0C1B42",
-                    fontSize: 13.5,
-                    backgroundColor: "#FFFFFF",
-                    padding: "0 12px",
-                  }}
-                  className="min-w-[104px] font-medium focus:border-[#352999] focus:outline-none"
-                >
-                  <option value="all">All GST</option>
-                  {gstSlabs.map((g) => (
-                    <option key={g} value={String(g)}>
-                      {g}% GST
-                    </option>
-                  ))}
-                </select>
+                  <select
+                    value={matGst}
+                    onChange={(e) => setMatGst(e.target.value)}
+                    aria-label="Filter by GST rate"
+                    style={{
+                      height: 40,
+                      border: "1px solid #D0D5DD",
+                      borderRadius: 8,
+                      color: "#0C1B42",
+                      fontSize: 13.5,
+                      backgroundColor: "#FFFFFF",
+                      padding: "0 10px",
+                    }}
+                    className="w-full min-w-0 font-medium focus:border-[#352999] focus:outline-none lg:w-auto lg:min-w-[104px]"
+                  >
+                    <option value="all">All GST</option>
+                    {gstSlabs.map((g) => (
+                      <option key={g} value={String(g)}>
+                        {g}% GST
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 {/* Status chips */}
+                <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap">
                 <button
                   type="button"
                   onClick={() => setMatStock("all")}
@@ -996,7 +1111,7 @@ export function AdminPortal() {
                         ? "1px solid #352999"
                         : "1px solid #D0D5DD",
                   }}
-                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
                 >
                   <span>All</span>
                   <span>{activeItemsCount}</span>
@@ -1095,6 +1210,7 @@ export function AdminPortal() {
                     Clear filters
                   </button>
                 )}
+                </div>
               </div>
             </div>
 
@@ -1281,6 +1397,198 @@ export function AdminPortal() {
                 )}
               </div>
             ) : (
+              <>
+              {/* Mobile / Foldable / Tablet responsive cards (< 1024px) */}
+              <div className="flex flex-col gap-3 lg:hidden">
+                {matGroups.map(({ cat, items }) => {
+                  const isCollapsed = Boolean(matCollapsed[cat.id]);
+                  return (
+                    <div
+                      key={cat.id}
+                      style={{
+                        backgroundColor: "#FFFFFF",
+                        border: "1px solid #E5E7EC",
+                        borderRadius: 12,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMatCollapsed((prev) => ({
+                            ...prev,
+                            [cat.id]: !prev[cat.id],
+                          }))
+                        }
+                        aria-expanded={!isCollapsed}
+                        style={{
+                          height: 44,
+                          width: "100%",
+                          padding: "0 14px",
+                          backgroundColor: "#F1F2F6",
+                        }}
+                        className="flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <span aria-hidden="true" className="grid h-5 w-5 place-items-center text-[#0C1B42]">
+                          {isCollapsed ? <Plus size={15} strokeWidth={2.2} /> : <Minus size={15} strokeWidth={2.2} />}
+                        </span>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: "#0C1B42" }}>{cat.name}</span>
+                        <span
+                          style={{
+                            backgroundColor: "#FFFFFF",
+                            border: "1px solid #DCE1EA",
+                            color: "#0C1B42",
+                            borderRadius: 999,
+                            padding: "1px 8px",
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                          className="tabular-nums"
+                        >
+                          {items.length}
+                        </span>
+                      </button>
+
+                      {!isCollapsed && (
+                        <div className="grid grid-cols-2 gap-2.5 p-2.5 sm:grid-cols-3 sm:gap-3 sm:p-3">
+                          {items.map((m) => {
+                            const selected = matSelected.has(m.id);
+                            const photoSrc =
+                              pics[m.id]?.[0] ||
+                              resolveMaterialPhoto(m.id, m.n) ||
+                              "";
+                            const hsnText = (m.hsn || "").trim() || "0000";
+                            return (
+                              <div
+                                key={m.id}
+                                style={{
+                                  backgroundColor: selected ? "#EEF2FA" : "#FFFFFF",
+                                  border: "1px solid #E5E7EC",
+                                  borderRadius: 12,
+                                  padding: 10,
+                                }}
+                                className="flex min-w-0 flex-col gap-2"
+                              >
+                                {/* Top row: checkbox + status pill */}
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={() => toggleSelectOne(m.id)}
+                                    aria-label={`Select ${m.n}`}
+                                    className="h-4 w-4 shrink-0 rounded accent-[#352999] cursor-pointer"
+                                  />
+                                  {!m.on ? (
+                                    <span style={{ borderRadius: 999, padding: "2px 7px", fontSize: 10, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#5F6678" }} className="whitespace-nowrap">
+                                      Hidden
+                                    </span>
+                                  ) : m.st === 0 ? (
+                                    <span style={{ borderRadius: 999, padding: "2px 7px", fontSize: 10, fontWeight: 600, backgroundColor: "#FEECEC", color: "#B3202C" }} className="whitespace-nowrap">
+                                      Out of stock
+                                    </span>
+                                  ) : m.st < 10 ? (
+                                    <span style={{ borderRadius: 999, padding: "2px 7px", fontSize: 10, fontWeight: 600, backgroundColor: "#FFF4D6", color: "#9A6700" }} className="whitespace-nowrap">
+                                      Low stock
+                                    </span>
+                                  ) : (
+                                    <span style={{ borderRadius: 999, padding: "2px 7px", fontSize: 10, fontWeight: 600, backgroundColor: "#E8F7EE", color: "#1B7A43" }} className="whitespace-nowrap">
+                                      In stock
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Center: product photo */}
+                                <div className="flex justify-center py-0.5">
+                                  {photoSrc ? (
+                                    <MaterialThumb
+                                      materialId={m.id}
+                                      categoryId={m.c}
+                                      photos={pics[m.id]}
+                                      size="t"
+                                      label={m.n}
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => openMaterialForm(m)}
+                                      aria-label={`Add photo for ${m.n}`}
+                                      style={{
+                                        width: 56,
+                                        height: 56,
+                                        borderRadius: 10,
+                                        border: "1.5px dashed #B8C1D1",
+                                        color: "#5F6678",
+                                        backgroundColor: "#FAFAF8",
+                                      }}
+                                      className="grid place-items-center cursor-pointer"
+                                    >
+                                      <Plus size={18} />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Name + code/pack */}
+                                <div className="min-w-0 flex-1">
+                                  <b className="line-clamp-2 break-words text-[12.5px] font-semibold leading-snug text-[#0C1B42] sm:text-[13.5px]">
+                                    {m.n}
+                                  </b>
+                                  <span className="mt-0.5 block truncate text-[10.5px] text-[#5F6678] sm:text-[11.5px]">
+                                    {m.id}{m.pk ? ` · ${m.pk}` : ""}
+                                  </span>
+                                </div>
+
+                                {/* Price + GST/HSN/Stock */}
+                                <div className="min-w-0">
+                                  <b className="block text-[14px] font-bold text-[#0C1B42] tabular-nums sm:text-[15px]">
+                                    ₹{formatAmount(m.p)}
+                                  </b>
+                                  <span className="block break-words text-[10px] leading-tight text-[#5F6678] tabular-nums sm:text-[11px]">
+                                    {m.g}% GST · HSN {hsnText} · Stock{" "}
+                                    <b style={{ color: m.st === 0 ? "#B3202C" : m.st < 10 ? "#9A6700" : "#0C1B42" }}>
+                                      {m.st}
+                                    </b>
+                                  </span>
+                                </div>
+
+                                {/* Bottom actions */}
+                                <div className="flex items-center justify-end gap-1.5 border-t border-[#F1F2F6] pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openMaterialForm(m)}
+                                    aria-label={`Edit ${m.n}`}
+                                    style={{ width: 34, height: 34, borderRadius: 999, border: "1px solid #D5DAE3", backgroundColor: "#FFFFFF", color: "#0C1B42" }}
+                                    className="grid place-items-center cursor-pointer"
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSingleHide(m)}
+                                    aria-label={m.on ? `Hide ${m.n}` : `Restore ${m.n}`}
+                                    style={{
+                                      width: 34,
+                                      height: 34,
+                                      borderRadius: 999,
+                                      border: m.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                      backgroundColor: m.on ? "#FFFFFF" : "#EEF2FA",
+                                      color: m.on ? "#0C1B42" : "#352999",
+                                    }}
+                                    className="grid place-items-center cursor-pointer"
+                                  >
+                                    {m.on ? <CircleMinus size={14} /> : <Eye size={14} />}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (>= 1024px) */}
               <div
                 style={{
                   backgroundColor: "#FFFFFF",
@@ -1289,6 +1597,7 @@ export function AdminPortal() {
                   overflow: "hidden",
                   boxShadow: "0 1px 2px rgba(12, 27, 66, 0.03)",
                 }}
+                className="hidden lg:block"
               >
                 <div className="overflow-x-auto">
                   <table
@@ -1805,6 +2114,7 @@ export function AdminPortal() {
                   </table>
                 </div>
               </div>
+              </>
             )}
 
             {/* Undo Toast for Single Hide */}
@@ -2132,7 +2442,7 @@ export function AdminPortal() {
               </div>
 
               {/* Compact Status Filter Chips (sums exactly to Total) */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap">
                 {stageChips.map((chip) => {
                   const active = moSt === chip.id;
                   return (
@@ -2157,7 +2467,7 @@ export function AdminPortal() {
                           ? "1px solid #352999"
                           : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -2780,24 +3090,23 @@ export function AdminPortal() {
               }}
             >
               <div className="overflow-x-auto">
-                <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse" }}>
+                <table style={{ width: "100%", minWidth: 960, borderCollapse: "collapse" }}>
                   <thead>
                     <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
-                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test</th>
+                      <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Outlab</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>SAC / GST</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Report in</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Lab price</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Margin</th>
-                      <th style={{ padding: "13px 10px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
-                      <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 204 }}>Action</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Report in</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Outlab rate</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center", whiteSpace: "nowrap" }}>Lab price</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Margin</th>
+                      <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Status</th>
+                      <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "center", width: 128 }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredTests.length === 0 ? (
                       <tr>
-                        <td colSpan={9} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
+                        <td colSpan={8} style={{ padding: "40px 24px", textAlign: "center", color: "#5F6678" }}>
                           No tests/services match your current filters.
                         </td>
                       </tr>
@@ -2810,17 +3119,14 @@ export function AdminPortal() {
                             style={{ borderBottom: "1px solid #E5E7EC", backgroundColor: "#FFFFFF" }}
                             className="transition-colors hover:bg-[#F7F9FC]"
                           >
-                            <td style={{ padding: "14px 14px" }}>
+                            <td style={{ padding: "14px 16px" }}>
                               <b className="block text-[14px] font-semibold text-[#0C1B42]">{t.n}</b>
                               <small className="block text-[12px] text-[#5F6678]">{t.sm}</small>
                             </td>
                             <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }}>
                               {ol ? `${ol.n}, ${ol.city}` : t.ol}
                             </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13, color: "#4F5870" }} className="tabular-nums whitespace-nowrap">
-                              {t.sac}, {t.g}%
-                            </td>
-                            <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="whitespace-nowrap">
+                            <td style={{ padding: "14px 12px", textAlign: "center", fontSize: 13.5, color: "#0C1B42" }} className="whitespace-nowrap">
                               {t.days} {t.days === 1 ? "day" : "days"}
                             </td>
                             <td style={{ padding: "14px 10px", textAlign: "center", fontSize: 14, fontWeight: 600, color: "#0C1B42" }} className="tabular-nums whitespace-nowrap">
@@ -2849,37 +3155,23 @@ export function AdminPortal() {
                             </td>
                             <td style={{ padding: "14px 14px", textAlign: "center" }}>
                               <div className="inline-flex items-center justify-center gap-2">
-                                {t.p == null ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPriceModal(t);
-                                      setPriceInput("");
-                                    }}
-                                    style={{ height: 38, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
-                                    className="transition hover:bg-[#2B217D] whitespace-nowrap cursor-pointer"
-                                  >
-                                    Set lab price
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => openTestForm(t)}
-                                    aria-label={`Edit ${t.n}`}
-                                    title="Edit test/service"
-                                    style={{
-                                      width: 40,
-                                      height: 40,
-                                      borderRadius: 999,
-                                      border: "1px solid #D5DAE3",
-                                      backgroundColor: "#FFFFFF",
-                                      color: "#0C1B42",
-                                    }}
-                                    className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
-                                  >
-                                    <Pencil size={16} />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openTestForm(t)}
+                                  aria-label={t.p == null ? `Set lab price / edit ${t.n}` : `Edit ${t.n}`}
+                                  title={t.p == null ? "Set lab price & edit test" : "Edit test/service"}
+                                  style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 999,
+                                    border: "1px solid #D5DAE3",
+                                    backgroundColor: "#FFFFFF",
+                                    color: "#0C1B42",
+                                  }}
+                                  className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                >
+                                  <Pencil size={16} />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -3016,7 +3308,7 @@ export function AdminPortal() {
                   <option value="-1">Rejected</option>
                 </select>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap">
                 {[
                   { id: "", label: "All", count: totalSamples },
                   { id: "0", label: "Ordered", count: orderedCount },
@@ -3041,7 +3333,7 @@ export function AdminPortal() {
                         color: active ? "#FFFFFF" : "#0C1B42",
                         border: active ? "1px solid #352999" : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -4157,7 +4449,7 @@ export function AdminPortal() {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="min-h-[42px] rounded-lg bg-[var(--sun)] px-4 py-2 text-sm font-bold text-[var(--onsun)] cursor-pointer"
+                className="min-h-[42px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
               >
                 Save price
               </button>

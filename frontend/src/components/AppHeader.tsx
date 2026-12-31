@@ -137,7 +137,8 @@ export function AppHeader() {
                   </b>
                   <span
                     style={{
-                      border: "1px solid #D5DAE3",
+                      border: "1px solid #BA8835",
+                      backgroundColor: "#FFFFFF",
                       color: "#0C1B42",
                       borderRadius: 6,
                       padding: "2px 7px",
@@ -297,15 +298,15 @@ export function AppHeader() {
                 </b>
                 <span
                   style={{
-                    border: "1px solid #D5DAE3",
+                    border: "1px solid #BA8835",
                     backgroundColor: "#FFFFFF",
                     color: "#0C1B42",
                     borderRadius: 6,
-                    padding: "2px 8px",
-                    fontSize: 11,
+                    padding: "2px 7px",
+                    fontSize: 10.5,
                     fontWeight: 600,
                   }}
-                  className="hidden sm:inline-block"
+                  className="inline-flex items-center sm:px-2 sm:text-[11px]"
                 >
                   B2B
                 </span>

@@ -13,9 +13,25 @@ import {
   UserRole,
   UserSession,
 } from "@/types/vmart";
-import { VSOFT_LOGO_URL } from "./constants";
+import { NAV_ITEMS, VSOFT_LOGO_URL } from "./constants";
 import { calculateTotals } from "./format";
-import { apiLogin, apiRequest, apiVerifyOtp, mapApiRole, setAccessToken, setUnauthorizedHandler } from "./api";
+import {
+  apiLogin,
+  apiRefreshSession,
+  apiRequest,
+  apiVerifyOtp,
+  getLastActiveAt,
+  getRefreshToken,
+  getStoredActiveTab,
+  getStoredSessionMeta,
+  isAccessTokenValid,
+  mapApiRole,
+  setAccessToken,
+  setStoredActiveTab,
+  setStoredSessionMeta,
+  setUnauthorizedHandler,
+  touchLastActive,
+} from "./api";
 
 interface VMartContextValue {
   user: UserSession | null;
@@ -37,6 +53,7 @@ interface VMartContextValue {
   showToast: (msg: string) => void;
 
   // Auth
+  authReady: boolean;
   apiConnected: boolean;
   signIn: (role: UserRole, entityId?: string) => void;
   signInWithApi: (userCode: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -89,10 +106,17 @@ const VMartContext = createContext<VMartContextValue | null>(null);
 export function VMartProvider({ children }: { children: React.ReactNode }) {
   const seqRef = useRef(3000);
   const syncGenRef = useRef(0);
+  const didRestoreRef = useRef(false);
   const nextId = (prefix: string) => `${prefix}${++seqRef.current}`;
 
+  const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserSession | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("");
+  const [activeTab, setActiveTabState] = useState<string>("");
+
+  const setActiveTab = useCallback((tab: string) => {
+    setActiveTabState(tab);
+    setStoredActiveTab(tab);
+  }, []);
   const [logoUrl, setLogoUrl] = useState<string>(VSOFT_LOGO_URL);
   const [defaultTestGstRate, setDefaultTestGstRate] = useState<number>(0);
   const [defaultTestSacCode, setDefaultTestSacCode] = useState<string>("");
@@ -256,6 +280,8 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         : role === "client"
         ? data.user.labId || ""
         : data.user.outlabId || "";
+    setStoredSessionMeta({ role, id: entityId });
+    touchLastActive();
     setApiConnected(true);
     setUser({ role, id: entityId });
     setCart({});
@@ -321,14 +347,98 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [signOut]);
 
+  // Restore session on page refresh WITHOUT burning /auth/refresh rate limits
+  useEffect(() => {
+    if (didRestoreRef.current) return;
+    didRestoreRef.current = true;
+
+    const IDLE_MS = 15 * 60 * 1000;
+    const defaultTabFor = (role: UserRole) =>
+      role === "admin" ? "overview" : role === "client" ? "shop" : "samples";
+    const pickSafeTab = (role: UserRole) => {
+      const saved = getStoredActiveTab();
+      const allowed = NAV_ITEMS[role].map((n) => n.id);
+      return saved && allowed.includes(saved) ? saved : defaultTabFor(role);
+    };
+
+    const restore = async () => {
+      const lastActive = getLastActiveAt();
+      const hasAnyToken = isAccessTokenValid() || Boolean(getRefreshToken());
+      if (!hasAnyToken) {
+        setAuthReady(true);
+        return;
+      }
+
+      // Strictly enforce the 15-minute idle timeout across refreshes
+      if (lastActive > 0 && Date.now() - lastActive > IDLE_MS) {
+        setAccessToken(null);
+        setAuthReady(true);
+        return;
+      }
+
+      // Fast path: access token is still valid — ZERO /auth/refresh network calls!
+      const meta = getStoredSessionMeta();
+      if (isAccessTokenValid(30) && meta) {
+        touchLastActive();
+        setApiConnected(true);
+        setUser({ role: meta.role, id: meta.id });
+        setActiveTab(pickSafeTab(meta.role));
+        setAuthReady(true);
+        const gen = ++syncGenRef.current;
+        void syncRoleDataFromApi(meta.role, meta.id, gen).catch((e: any) => {
+          if (syncGenRef.current !== gen) return;
+          showToast(e?.message || "Failed to load live data.");
+        });
+        return;
+      }
+
+      // Fallback path: access token expired — call /auth/refresh ONCE
+      if (getRefreshToken()) {
+        const data = await apiRefreshSession();
+        if (data?.user) {
+          const role = mapApiRole(data.user.role);
+          const entityId =
+            role === "admin"
+              ? ""
+              : role === "client"
+              ? data.user.labId || ""
+              : data.user.outlabId || "";
+          setStoredSessionMeta({ role, id: entityId });
+          touchLastActive();
+          setApiConnected(true);
+          setUser({ role, id: entityId });
+          setActiveTab(pickSafeTab(role));
+          setAuthReady(true);
+          const gen = ++syncGenRef.current;
+          void syncRoleDataFromApi(role, entityId, gen).catch((e: any) => {
+            if (syncGenRef.current !== gen) return;
+            showToast(e?.message || "Failed to load live data.");
+          });
+          return;
+        }
+        setAccessToken(null);
+      }
+
+      setAuthReady(true);
+    };
+
+    void restore();
+  }, [setActiveTab, showToast]);
+
   // Idle auto-logout after 15 minutes of inactivity
   useEffect(() => {
     if (!user) return;
     const IDLE_MS = 15 * 60 * 1000;
+    let lastTouch = 0;
     let timer = setTimeout(() => signOut("Signed out due to inactivity."), IDLE_MS);
     const reset = () => {
       clearTimeout(timer);
       timer = setTimeout(() => signOut("Signed out due to inactivity."), IDLE_MS);
+      const now = Date.now();
+      if (now - lastTouch > 30000) {
+        lastTouch = now;
+        touchLastActive();
+      }
     };
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
@@ -829,6 +939,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         cart,
         toastMsg,
         showToast,
+        authReady,
         apiConnected,
         signIn,
         signInWithApi,

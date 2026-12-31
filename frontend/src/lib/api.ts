@@ -12,7 +12,74 @@ export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL)
 
 const TOKEN_KEY = "vmart_access_token";
 const REFRESH_KEY = "vmart_refresh_token";
+const SESSION_META_KEY = "vmart_session_meta";
+const ACTIVE_TAB_KEY = "vmart_active_tab";
+const LAST_ACTIVE_KEY = "vmart_last_active";
 const REQUEST_TIMEOUT_MS = 30000;
+
+export interface StoredSessionMeta {
+  role: UserRole;
+  id: string;
+}
+
+export function getStoredSessionMeta(): StoredSessionMeta | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSessionMeta;
+    if (parsed && (parsed.role === "admin" || parsed.role === "client" || parsed.role === "outlab")) {
+      return { role: parsed.role, id: String(parsed.id || "") };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredSessionMeta(meta: StoredSessionMeta | null) {
+  if (typeof window === "undefined") return;
+  if (meta) sessionStorage.setItem(SESSION_META_KEY, JSON.stringify(meta));
+  else sessionStorage.removeItem(SESSION_META_KEY);
+}
+
+export function getStoredActiveTab(): string {
+  if (typeof window === "undefined") return "";
+  return sessionStorage.getItem(ACTIVE_TAB_KEY) || "";
+}
+
+export function setStoredActiveTab(tab: string) {
+  if (typeof window === "undefined") return;
+  if (tab) sessionStorage.setItem(ACTIVE_TAB_KEY, tab);
+  else sessionStorage.removeItem(ACTIVE_TAB_KEY);
+}
+
+export function getLastActiveAt(): number {
+  if (typeof window === "undefined") return 0;
+  const n = Number(sessionStorage.getItem(LAST_ACTIVE_KEY) || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function touchLastActive() {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
+}
+
+export function isAccessTokenValid(bufferSeconds = 30): boolean {
+  const token = getAccessToken();
+  if (!token) return false;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 > Date.now() + bufferSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
 
 let unauthorizedHandler: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null) {
@@ -35,6 +102,9 @@ export function setAccessToken(token: string | null) {
   else {
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
+    sessionStorage.removeItem(SESSION_META_KEY);
+    sessionStorage.removeItem(ACTIVE_TAB_KEY);
+    sessionStorage.removeItem(LAST_ACTIVE_KEY);
   }
 }
 
@@ -44,9 +114,9 @@ export function setTokens(accessToken: string, refreshToken?: string | null) {
   if (refreshToken) sessionStorage.setItem(REFRESH_KEY, refreshToken);
 }
 
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<ApiLoginResponse | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+export async function apiRefreshSession(): Promise<ApiLoginResponse | null> {
   const rt = getRefreshToken();
   if (!rt) return null;
   if (refreshPromise) return refreshPromise;
@@ -67,7 +137,7 @@ async function refreshAccessToken(): Promise<string | null> {
       const data = (await res.json()) as ApiLoginResponse;
       if (!data?.accessToken) return null;
       setTokens(data.accessToken, data.refreshToken);
-      return data.accessToken;
+      return data;
     } catch {
       return null;
     } finally {
@@ -75,6 +145,11 @@ async function refreshAccessToken(): Promise<string | null> {
     }
   })();
   return refreshPromise;
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const data = await apiRefreshSession();
+  return data?.accessToken ?? null;
 }
 
 export function mapApiRole(apiRole: string): UserRole {
