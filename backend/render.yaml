@@ -30,6 +30,10 @@ services:
         sync: false
       - key: Cors__AllowedOrigins__0
         sync: false
+      # Refresh cookie (FC-04). Strict when frontend and API share a site (e.g. vmart.avmlabs.com + api.vmart.avmlabs.com);
+      # None only while they are on different sites (vercel.app vs onrender.com).
+      - key: Auth__RefreshCookieSameSite
+        value: Strict
       - key: SMS_API_KEY
         sync: false
       - key: SMS_OTP_TEMPLATE
