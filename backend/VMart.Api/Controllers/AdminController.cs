@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using VMart.Core.DTOs;
 using VMart.Core.Entities;
@@ -27,8 +28,11 @@ public class AdminController : ControllerBase
     private readonly ITokenService _tokens;
     private readonly IClientMasterSync _clientSync;
     private readonly IAuditService _audit;
+    private readonly DocumentNumberService _numbers;
+    private readonly PaymentGatewayOptions _payOptions;
 
-    public AdminController(VMartDbContext db, IFileStorageService storage, IInvoicePdfService pdf, ITokenService tokens, IClientMasterSync clientSync, IAuditService audit)
+    public AdminController(VMartDbContext db, IFileStorageService storage, IInvoicePdfService pdf, ITokenService tokens, IClientMasterSync clientSync, IAuditService audit,
+        DocumentNumberService numbers, PaymentGatewayOptions payOptions)
     {
         _db = db;
         _storage = storage;
@@ -36,18 +40,39 @@ public class AdminController : ControllerBase
         _tokens = tokens;
         _clientSync = clientSync;
         _audit = audit;
+        _numbers = numbers;
+        _payOptions = payOptions;
     }
 
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+    private string? Ip => HttpContext.Connection.RemoteIpAddress?.ToString();
 
+    /// <summary>Samples on orders released for processing (not cancelled; credit or paid).</summary>
+    private IQueryable<TestSample> ReleasedSamples() =>
+        _db.TestSamples.Where(s => _db.TestOrders.Any(o => o.Id == s.OrderId && o.CancelledAtUtc == null && (o.PaymentMode == PaymentModes.Credit || o.Paid)));
+
+    /// <summary>Outlab payable per outlab: OutlabRate of report-ready released samples minus recorded settlements (BC-20).</summary>
+    private async Task<Dictionary<string, decimal>> PayableByOutlabAsync()
+    {
+        var earned = await ReleasedSamples().Where(s => s.Status == 4).GroupBy(s => s.OutlabId)
+            .Select(g => new { g.Key, Sum = g.Sum(x => x.OutlabRate) }).ToDictionaryAsync(x => x.Key, x => x.Sum);
+        var settled = await _db.OutlabSettlements.GroupBy(s => s.OutlabId)
+            .Select(g => new { g.Key, Sum = g.Sum(x => x.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Sum);
+        return earned.Keys.Union(settled.Keys).ToDictionary(k => k, k => TaxAndCsvHelpers.R2(earned.GetValueOrDefault(k) - settled.GetValueOrDefault(k)));
+    }
+
+    /// <summary>KPIs. Pending orders and samples in progress count only released orders (credit or paid). Due = unpaid credit orders; pay-now pending shown separately; outlab payable minus settlements.</summary>
     [HttpGet("overview")]
+    [ProducesResponseType(typeof(AdminOverviewDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<AdminOverviewDto>> Overview()
     {
-        var pendingMatOrders = await _db.MaterialOrders.CountAsync(o => o.Status == 0);
-        var samplesInProgress = await _db.TestSamples.CountAsync(s => s.Status >= 0 && s.Status < 4);
-        var dueMat = await _db.MaterialOrders.Where(o => !o.Paid).SumAsync(o => o.Total);
-        var dueTest = await _db.TestOrders.Where(o => !o.Paid).SumAsync(o => o.Total);
-        var payable = await _db.TestSamples.Where(s => s.Status == 4).SumAsync(s => s.OutlabRate);
+        var pendingMatOrders = await _db.MaterialOrders.CountAsync(o => o.Status == 0 && o.CancelledAtUtc == null && (o.PaymentMode == PaymentModes.Credit || o.Paid));
+        var samplesInProgress = await ReleasedSamples().CountAsync(s => s.Status >= 0 && s.Status < 4);
+        var dueCredit = (await OrderFinance.DueByLabAsync(_db, PaymentModes.Credit)).Values.Sum();
+        var payNow = await OrderFinance.DueByLabAsync(_db, PaymentModes.Now);
+        var payNowCount = await _db.MaterialOrders.CountAsync(o => o.PaymentMode == PaymentModes.Now && !o.Paid && o.CancelledAtUtc == null)
+                          + await _db.TestOrders.CountAsync(o => o.PaymentMode == PaymentModes.Now && !o.Paid && o.CancelledAtUtc == null);
+        var payable = (await PayableByOutlabAsync()).Values.Sum();
 
         var outlabs = await _db.Outlabs.ToDictionaryAsync(o => o.Id, o => $"{o.Name}, {o.City}");
         var awaitingEntities = await _db.LabTests.Where(t => t.LabPrice == null).ToListAsync();
@@ -60,7 +85,8 @@ public class AdminController : ControllerBase
             .Select(m => new MaterialDto(m.Id, m.CategoryId, m.Name, m.PackSize, m.HsnCode, m.GstRate, m.PriceExclGst, m.Stock, m.IsActive, m.Photos.OrderBy(p => p.SortOrder).Select(p => p.Id).ToList()))
             .ToListAsync();
 
-        return Ok(new AdminOverviewDto(pendingMatOrders, samplesInProgress, TaxAndCsvHelpers.R2(dueMat + dueTest), TaxAndCsvHelpers.R2(payable), awaiting, lowStock));
+        return Ok(new AdminOverviewDto(pendingMatOrders, samplesInProgress, TaxAndCsvHelpers.R2(dueCredit), TaxAndCsvHelpers.R2(payable), awaiting, lowStock,
+            TaxAndCsvHelpers.R2(payNow.Values.Sum()), payNowCount));
     }
 
     // ---------- Materials ----------
@@ -80,11 +106,14 @@ public class AdminController : ControllerBase
         return Ok(list.Select(m => new MaterialDto(m.Id, m.CategoryId, m.Name, m.PackSize, m.HsnCode, m.GstRate, m.PriceExclGst, m.Stock, m.IsActive, m.Photos.OrderBy(p => p.SortOrder).Select(p => p.Id).ToList())).ToList());
     }
 
+    /// <summary>Creates a material. GST rate must be one of the slabs 0/5/18/40.</summary>
     [HttpPost("materials")]
+    [ProducesResponseType(typeof(MaterialDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MaterialDto>> CreateMaterial([FromBody] MaterialUpsertRequest req)
     {
-        if (!TaxAndCsvHelpers.IsAllowedMaterialGstSlab(req.GstRate))
-            return BadRequest(new { message = "GST rate must be one of: 0, 5, 12, 18, 28." });
+        if (!TaxAndCsvHelpers.IsAllowedGstSlab(req.GstRate))
+            return BadRequest(new { message = VMartConstants.GstSlabMessage });
         var m = new Material
         {
             Id = $"m{Guid.NewGuid():N}"[..10],
@@ -102,13 +131,18 @@ public class AdminController : ControllerBase
         return Ok(new MaterialDto(m.Id, m.CategoryId, m.Name, m.PackSize, m.HsnCode, m.GstRate, m.PriceExclGst, m.Stock, m.IsActive, new()));
     }
 
+    /// <summary>Updates a material. A changed GST rate must be one of 0/5/18/40 (an existing legacy rate may be kept unchanged).</summary>
     [HttpPut("materials/{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateMaterial(string id, [FromBody] MaterialUpsertRequest req)
     {
-        if (!TaxAndCsvHelpers.IsAllowedMaterialGstSlab(req.GstRate))
-            return BadRequest(new { message = "GST rate must be one of: 0, 5, 12, 18, 28." });
         var m = await _db.Materials.FindAsync(id);
         if (m == null) return NotFound();
+        // A legacy rate (e.g. 12/28) already stored on the material may be kept unchanged; any change must use a current slab.
+        if (req.GstRate != m.GstRate && !TaxAndCsvHelpers.IsAllowedGstSlab(req.GstRate))
+            return BadRequest(new { message = VMartConstants.GstSlabMessage });
         m.Name = req.Name.Trim();
         m.CategoryId = req.CategoryId;
         m.PackSize = req.PackSize.Trim();
@@ -131,7 +165,12 @@ public class AdminController : ControllerBase
         return Ok(new { m.Id, m.IsActive });
     }
 
+    /// <summary>Uploads a material photo (JPG/PNG, max 5 per material; uploads rate limit).</summary>
     [HttpPost("materials/{id}/photos")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10_000_000)]
     public async Task<IActionResult> UploadMaterialPhoto(string id, IFormFile? file)
@@ -175,7 +214,11 @@ public class AdminController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>CSV import of materials (uploads rate limit). Rows with a GST rate outside 0/5/18/40 are skipped unless it equals the existing rate.</summary>
     [HttpPost("materials/import")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
+    [ProducesResponseType(typeof(ImportResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5_000_000)]
     public async Task<ActionResult<ImportResultDto>> ImportMaterials(IFormFile? file)
@@ -204,7 +247,11 @@ public class AdminController : ControllerBase
             var stockRaw = r[offset + 6];
 
             var cat = cats.FirstOrDefault(c => c.Name.Equals(catName, StringComparison.OrdinalIgnoreCase));
-            if (string.IsNullOrWhiteSpace(name) || cat == null || !decimal.TryParse(gstRaw, out var g) || !TaxAndCsvHelpers.IsAllowedMaterialGstSlab(g) || !decimal.TryParse(priceRaw, out var p) || !int.TryParse(stockRaw, out var st) || p < 0 || st < 0)
+            if (string.IsNullOrWhiteSpace(name) || cat == null || !decimal.TryParse(gstRaw, out var g) || !decimal.TryParse(priceRaw, out var p) || !int.TryParse(stockRaw, out var st) || p < 0 || st < 0)
+            { skip++; continue; }
+            // GST slabs 0/5/18/40; an existing row may keep its current (legacy) rate unchanged.
+            var existingRate = !string.IsNullOrWhiteSpace(code) && existingMats.TryGetValue(code, out var ex) ? ex.GstRate : (decimal?)null;
+            if (!TaxAndCsvHelpers.IsAllowedGstSlab(g) && existingRate != g)
             { skip++; continue; }
 
             if (!string.IsNullOrWhiteSpace(code) && existingMats.TryGetValue(code, out var existing))
@@ -236,28 +283,39 @@ public class AdminController : ControllerBase
     }
 
     // ---------- Labs ----------
+    /// <summary>Labs with GST state code, credit due (credit orders), pay-now pending and credit balance.</summary>
     [HttpGet("labs")]
+    [ProducesResponseType(typeof(List<LabDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<LabDto>>> Labs([FromQuery] string? q, [FromQuery] string? src)
     {
         var list = await _db.Labs.OrderBy(l => l.Name).ToListAsync();
         if (!string.IsNullOrWhiteSpace(src)) list = list.Where(l => l.Source == src).ToList();
         if (!string.IsNullOrWhiteSpace(q)) list = list.Where(l => (l.Name + " " + l.City + " " + l.ClientCode).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
-        var matDues = await _db.MaterialOrders.Where(o => !o.Paid).GroupBy(o => o.LabId).Select(g => new { g.Key, Sum = g.Sum(x => x.Total) }).ToDictionaryAsync(x => x.Key, x => x.Sum);
-        var testDues = await _db.TestOrders.Where(o => !o.Paid).GroupBy(o => o.LabId).Select(g => new { g.Key, Sum = g.Sum(x => x.Total) }).ToDictionaryAsync(x => x.Key, x => x.Sum);
+        var creditDue = await OrderFinance.DueByLabAsync(_db, PaymentModes.Credit);
+        var payNowDue = await OrderFinance.DueByLabAsync(_db, PaymentModes.Now);
 
         return Ok(list.Select(l => new LabDto(l.Id, l.Name, l.City, l.State, l.Source, l.ClientCode, l.Phone, l.Gstin, l.CreditLimit,
-            TaxAndCsvHelpers.R2(matDues.GetValueOrDefault(l.Id) + testDues.GetValueOrDefault(l.Id)), l.IsActive)).ToList());
+            creditDue.GetValueOrDefault(l.Id), l.IsActive, GstDocuments.BuyerStateCodeOf(l), l.CreditBalance, payNowDue.GetValueOrDefault(l.Id))).ToList());
     }
 
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>Creates a lab and its login. The login code comes from a DB sequence (V-000123). GST state code is derived from the GSTIN, the given code, or the state name.</summary>
     [HttpPost("labs")]
+    [ProducesResponseType(typeof(LabDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<LabDto>> CreateLab([FromBody] LabUpsertRequest req)
     {
-        var code = $"V-{Random.Shared.Next(1000, 9999)}";
+        var (stateCode, stateError) = BillingSupport.ResolveLabStateCode(req.Gstin, req.StateCode, req.State);
+        if (stateError != null) return BadRequest(new { message = stateError });
+        var code = await _numbers.NextLabCodeAsync();
         var lab = new Lab
         {
             Id = $"l{Guid.NewGuid():N}"[..10], Name = req.Name.Trim(), Phone = req.Phone.Trim(),
-            City = req.City.Trim(), State = req.State.Trim(), Gstin = (req.Gstin ?? "").Trim(),
+            City = req.City.Trim(), State = req.State.Trim(), Gstin = (req.Gstin ?? "").Trim().ToUpperInvariant(), StateCode = stateCode!,
             CreditLimit = req.CreditLimit, Source = "admin", ClientCode = code, IsActive = true
         };
         _db.Labs.Add(lab);
@@ -271,19 +329,36 @@ public class AdminController : ControllerBase
             LabId = lab.Id,
             IsActive = true
         });
-        await _db.SaveChangesAsync();
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "CREATE_LAB", "Lab", lab.Id, $"Code={code}", HttpContext.Connection.RemoteIpAddress?.ToString());
-        return Ok(new LabDto(lab.Id, lab.Name, lab.City, lab.State, lab.Source, lab.ClientCode, lab.Phone, lab.Gstin, lab.CreditLimit, 0, lab.IsActive));
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            return Conflict(new { message = $"Login code {code} already exists. Please try again." });
+        }
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "CREATE_LAB", "Lab", lab.Id, $"Code={code};StateCode={lab.StateCode};CreditLimit={lab.CreditLimit}", Ip);
+        return Ok(new LabDto(lab.Id, lab.Name, lab.City, lab.State, lab.Source, lab.ClientCode, lab.Phone, lab.Gstin, lab.CreditLimit, 0, lab.IsActive, lab.StateCode, 0, 0));
     }
 
+    /// <summary>Updates a lab (GSTIN validated, state code derived). Issued invoices keep their snapshot. Audited with old/new values.</summary>
     [HttpPut("labs/{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateLab(string id, [FromBody] LabUpsertRequest req)
     {
         var l = await _db.Labs.FindAsync(id);
         if (l == null) return NotFound();
+        var (stateCode, stateError) = BillingSupport.ResolveLabStateCode(req.Gstin, req.StateCode, req.State);
+        if (stateError != null) return BadRequest(new { message = stateError });
+        var before = $"State={l.State};StateCode={l.StateCode};Gstin={l.Gstin};CreditLimit={l.CreditLimit}";
         l.Name = req.Name.Trim(); l.Phone = req.Phone.Trim(); l.City = req.City.Trim();
-        l.State = req.State.Trim(); l.Gstin = (req.Gstin ?? "").Trim(); l.CreditLimit = req.CreditLimit;
+        l.State = req.State.Trim(); l.Gstin = (req.Gstin ?? "").Trim().ToUpperInvariant(); l.StateCode = stateCode!; l.CreditLimit = req.CreditLimit;
         await _db.SaveChangesAsync();
+        // Issued invoices keep their snapshot; only new documents use the new details.
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "UPDATE_LAB", "Lab", l.Id,
+            $"Before: {before}; After: State={l.State};StateCode={l.StateCode};Gstin={l.Gstin};CreditLimit={l.CreditLimit}", Ip);
         return NoContent();
     }
 
@@ -312,21 +387,59 @@ public class AdminController : ControllerBase
     }
 
     // ---------- Outlabs ----------
+    /// <summary>Outlabs with live test count and amount payable (report-ready released samples minus settlements).</summary>
     [HttpGet("outlabs")]
+    [ProducesResponseType(typeof(List<OutlabDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<OutlabDto>>> Outlabs()
     {
         var outs = await _db.Outlabs.OrderBy(o => o.Name).ToListAsync();
         var liveCounts = await _db.LabTests.Where(t => t.IsActive && t.LabPrice != null).GroupBy(t => t.OutlabId).Select(g => new { g.Key, Cnt = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Cnt);
-        var payables = await _db.TestSamples.Where(s => s.Status == 4).GroupBy(s => s.OutlabId).Select(g => new { g.Key, Sum = g.Sum(x => x.OutlabRate) }).ToDictionaryAsync(x => x.Key, x => x.Sum);
-        return Ok(outs.Select(o => new OutlabDto(o.Id, o.Name, o.City, o.State, o.Accreditation, o.Phone, liveCounts.GetValueOrDefault(o.Id), TaxAndCsvHelpers.R2(payables.GetValueOrDefault(o.Id)), o.IsActive)).ToList());
+        var payables = await PayableByOutlabAsync();
+        return Ok(outs.Select(o => new OutlabDto(o.Id, o.Name, o.City, o.State, o.Accreditation, o.Phone, liveCounts.GetValueOrDefault(o.Id), payables.GetValueOrDefault(o.Id), o.IsActive)).ToList());
     }
 
+    /// <summary>Records money paid to an outlab; reduces "payable to outlabs" (BC-20).</summary>
+    [HttpPost("outlabs/{id}/settlements")]
+    [ProducesResponseType(typeof(OutlabSettlementDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OutlabSettlementDto>> RecordOutlabSettlement(string id, [FromBody] OutlabSettlementRequest req)
+    {
+        if (!await _db.Outlabs.AnyAsync(o => o.Id == id)) return NotFound();
+        var paidOn = DateTime.SpecifyKind(req.PaidOnUtc!.Value, DateTimeKind.Utc);
+        if (paidOn > DateTime.UtcNow.AddMinutes(5)) return BadRequest(new { message = "Payment date cannot be in the future." });
+        var s = new OutlabSettlement
+        {
+            OutlabId = id, Amount = TaxAndCsvHelpers.R2(req.Amount), Reference = req.Reference.Trim(), PaidOnUtc = paidOn,
+            RecordedByUserId = CurrentUserId
+        };
+        _db.OutlabSettlements.Add(s);
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "RECORD_OUTLAB_SETTLEMENT", "OutlabSettlement", s.Id, $"Outlab={id};Amount={s.Amount};Ref={s.Reference}", Ip);
+        return Ok(new OutlabSettlementDto(s.Id, s.OutlabId, s.Amount, s.Reference, s.PaidOnUtc, s.RecordedByUserId, s.CreatedAtUtc));
+    }
+
+    /// <summary>Settlements recorded for an outlab, newest first.</summary>
+    [HttpGet("outlabs/{id}/settlements")]
+    [ProducesResponseType(typeof(List<OutlabSettlementDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<List<OutlabSettlementDto>>> OutlabSettlements(string id)
+    {
+        if (!await _db.Outlabs.AnyAsync(o => o.Id == id)) return NotFound();
+        return Ok(await _db.OutlabSettlements.Where(s => s.OutlabId == id).OrderByDescending(s => s.PaidOnUtc)
+            .Select(s => new OutlabSettlementDto(s.Id, s.OutlabId, s.Amount, s.Reference, s.PaidOnUtc, s.RecordedByUserId, s.CreatedAtUtc))
+            .ToListAsync());
+    }
+
+    /// <summary>Creates an outlab and its login. The login code comes from a DB sequence (OUT-000123).</summary>
     [HttpPost("outlabs")]
+    [ProducesResponseType(typeof(OutlabDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<OutlabDto>> CreateOutlab([FromBody] OutlabUpsertRequest req)
     {
         var o = new Outlab { Id = $"o{Guid.NewGuid():N}"[..10], Name = req.Name.Trim(), Phone = req.Phone.Trim(), City = req.City.Trim(), State = req.State.Trim(), Accreditation = req.Accreditation.Trim(), IsActive = true };
         _db.Outlabs.Add(o);
-        var outCode = $"OUT-{Random.Shared.Next(100, 9999)}";
+        var outCode = await _numbers.NextOutlabCodeAsync();
         _db.Users.Add(new AppUser
         {
             UserCode = outCode,
@@ -337,7 +450,14 @@ public class AdminController : ControllerBase
             OutlabId = o.Id,
             IsActive = true
         });
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            return Conflict(new { message = $"Login code {outCode} already exists. Please try again." });
+        }
         await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "CREATE_OUTLAB", "Outlab", o.Id, $"Code={outCode}", HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(new OutlabDto(o.Id, o.Name, o.City, o.State, o.Accreditation, o.Phone, 0, 0, o.IsActive));
     }
@@ -381,11 +501,19 @@ public class AdminController : ControllerBase
         return Ok(list.Select(t => new TestAdminDto(t.Id, t.OutlabId, outlabs.GetValueOrDefault(t.OutlabId, ""), t.Name, t.Department, t.SampleAndStorage, t.SacCode, t.GstRate, t.TatDays, t.OutlabRate, t.LabPrice, t.LabPrice.HasValue ? t.LabPrice.Value - t.OutlabRate : null, t.IsActive)).ToList());
     }
 
+    /// <summary>Creates a test. GST must be a service rate (0/5/18/40, default 18; SAC default 999312). BC-28: lab price &gt; 0; below the outlab rate needs confirmBelowCost (409 otherwise).</summary>
     [HttpPost("tests")]
+    [ProducesResponseType(typeof(TestAdminDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TestAdminDto>> CreateTest([FromBody] TestAdminUpsertRequest req)
     {
         var ol = await _db.Outlabs.FindAsync(req.OutlabId);
         if (ol == null) return BadRequest(new { message = "Outlab not found." });
+        if (req.GstRate.HasValue && !TaxAndCsvHelpers.IsAllowedServiceGstRate(req.GstRate.Value))
+            return BadRequest(new { message = VMartConstants.ServiceGstRateMessage });
+        var priceCheck = LabPriceCheck(req.LabPrice, req.OutlabRate, req.ConfirmBelowCost);
+        if (priceCheck != null) return priceCheck;
         var t = new LabTest
         {
             Id = $"t{Guid.NewGuid():N}"[..10], OutlabId = req.OutlabId, Name = req.Name.Trim(),
@@ -396,27 +524,47 @@ public class AdminController : ControllerBase
         };
         _db.LabTests.Add(t);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "CREATE_TEST", "LabTest", t.Id, $"Outlab={t.OutlabId};LabPrice={t.LabPrice}", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "CREATE_TEST", "LabTest", t.Id,
+            $"Outlab={t.OutlabId};OutlabRate={t.OutlabRate:0.00};LabPrice={t.LabPrice?.ToString("0.00") ?? "null"};GstRate={t.GstRate};BelowCost={t.LabPrice < t.OutlabRate};Confirmed={req.ConfirmBelowCost}", Ip);
         return Ok(new TestAdminDto(t.Id, t.OutlabId, $"{ol.Name}, {ol.City}", t.Name, t.Department, t.SampleAndStorage, t.SacCode, t.GstRate, t.TatDays, t.OutlabRate, t.LabPrice, t.LabPrice.HasValue ? t.LabPrice.Value - t.OutlabRate : null, t.IsActive));
     }
 
+    /// <summary>Updates a test. Same GST and lab-price rules as create (price rule checked only when price or rate changes). Audited with old/new.</summary>
     [HttpPut("tests/{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateTest(string id, [FromBody] TestAdminUpsertRequest req)
     {
         var t = await _db.LabTests.FindAsync(id);
         if (t == null) return NotFound();
         if (!await _db.Outlabs.AnyAsync(o => o.Id == req.OutlabId)) return BadRequest(new { message = "Outlab not found." });
+        if (req.GstRate.HasValue && req.GstRate.Value != t.GstRate && !TaxAndCsvHelpers.IsAllowedServiceGstRate(req.GstRate.Value))
+            return BadRequest(new { message = VMartConstants.ServiceGstRateMessage });
+        // Check only when the price or the rate changes, so unrelated edits of an already-confirmed price are not blocked.
+        if (req.LabPrice != t.LabPrice || req.OutlabRate != t.OutlabRate)
+        {
+            var priceCheck = LabPriceCheck(req.LabPrice, req.OutlabRate, req.ConfirmBelowCost);
+            if (priceCheck != null) return priceCheck;
+        }
+        var before = $"OutlabRate={t.OutlabRate:0.00};LabPrice={t.LabPrice?.ToString("0.00") ?? "null"};GstRate={t.GstRate};SacCode={t.SacCode}";
         t.OutlabId = req.OutlabId; t.Name = req.Name.Trim(); t.Department = req.Department.Trim();
         t.SampleAndStorage = req.SampleAndStorage.Trim(); t.TatDays = req.TatDays;
         if (!string.IsNullOrWhiteSpace(req.SacCode)) t.SacCode = req.SacCode.Trim();
         if (req.GstRate.HasValue) t.GstRate = req.GstRate.Value;
         t.OutlabRate = req.OutlabRate; t.LabPrice = req.LabPrice; t.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "UPDATE_TEST", "LabTest", t.Id, $"OutlabRate={t.OutlabRate};LabPrice={t.LabPrice}", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "UPDATE_TEST", "LabTest", t.Id,
+            $"Before: {before}; After: OutlabRate={t.OutlabRate:0.00};LabPrice={t.LabPrice?.ToString("0.00") ?? "null"};GstRate={t.GstRate};SacCode={t.SacCode}; BelowCost={t.LabPrice < t.OutlabRate};Confirmed={req.ConfirmBelowCost}", Ip);
         return NoContent();
     }
 
+    /// <summary>CSV import of an outlab's tests (uploads rate limit). A lab price of 0 or below the outlab rate is not applied.</summary>
     [HttpPost("tests/import")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
+    [ProducesResponseType(typeof(ImportResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5_000_000)]
     public async Task<ActionResult<ImportResultDto>> ImportTests([FromForm] string outlabId, IFormFile? file)
@@ -425,13 +573,16 @@ public class AdminController : ControllerBase
         if (!await _db.Outlabs.AnyAsync(o => o.Id == outlabId)) return BadRequest(new { message = "Outlab not found." });
         using var sr = new StreamReader(file.OpenReadStream());
         var rows = TaxAndCsvHelpers.ParseCsv(await sr.ReadToEndAsync()).Skip(1).Where(r => r.Any(c => !string.IsNullOrWhiteSpace(c))).ToList();
-        int ok = 0, skip = 0;
+        int ok = 0, skip = 0, unpriced = 0;
         foreach (var rawRow in rows)
         {
             var r = rawRow.Select(c => c.Trim().TrimStart('\'')).ToList();
             if (r.Count < 5 || string.IsNullOrWhiteSpace(r[0]) || !int.TryParse(r[3], out var days) || days <= 0 || !decimal.TryParse(r[4], out var cost) || cost < 0)
             { skip++; continue; }
-            decimal? labPrice = r.Count >= 6 && decimal.TryParse(r[5], out var lp) && lp >= 0 ? lp : null;
+            // BC-28: a CSV lab price that is 0 or below the outlab rate is not applied; the test stays "awaiting price"
+            // so Admin sets it explicitly (with confirmation when below cost).
+            decimal? labPrice = r.Count >= 6 && decimal.TryParse(r[5], out var lp) && lp > 0 && lp >= cost ? lp : null;
+            if (labPrice == null && r.Count >= 6 && !string.IsNullOrWhiteSpace(r[5])) unpriced++;
             _db.LabTests.Add(new LabTest
             {
                 Id = $"t{Guid.NewGuid():N}"[..10], OutlabId = outlabId, Name = r[0], Department = r[1],
@@ -440,17 +591,50 @@ public class AdminController : ControllerBase
             ok++;
         }
         await _db.SaveChangesAsync();
-        return Ok(new ImportResultDto(ok, skip, $"{ok} imported, {skip} skipped."));
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "IMPORT_TESTS", "Outlab", outlabId, $"Imported={ok};Skipped={skip};LabPriceNotApplied={unpriced}", Ip);
+        var msg = $"{ok} imported, {skip} skipped." +
+                  (unpriced > 0 ? $" {unpriced} lab price(s) were 0 or below the outlab rate and were not applied (tests await Admin pricing)." : "");
+        return Ok(new ImportResultDto(ok, skip, msg));
     }
 
+    /// <summary>
+    /// BC-28: lab price must be &gt; 0; below the outlab rate needs confirmBelowCost = true (409 otherwise).
+    /// Returns null when the price is acceptable.
+    /// </summary>
+    private ObjectResult? LabPriceCheck(decimal? labPrice, decimal outlabRate, bool confirmBelowCost)
+    {
+        if (!labPrice.HasValue) return null;
+        if (labPrice.Value <= 0) return BadRequest(new { message = "Lab price must be greater than 0." });
+        if (labPrice.Value < outlabRate && !confirmBelowCost)
+            return Conflict(new
+            {
+                message = $"Lab price {labPrice.Value:0.00} is below the outlab rate {outlabRate:0.00} (negative margin). Send confirmBelowCost = true to save it anyway.",
+                requiresConfirmation = true,
+                labPrice = labPrice.Value,
+                outlabRate,
+                margin = labPrice.Value - outlabRate
+            });
+        return null;
+    }
+
+    /// <summary>Sets the lab price (goes live for labs). BC-28: &gt; 0, confirmation below the outlab rate, audited with old/new.</summary>
     [HttpPatch("tests/{id}/price")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetLabPrice(string id, [FromBody] SetLabPriceRequest req)
     {
         var t = await _db.LabTests.FindAsync(id);
         if (t == null) return NotFound();
+        var check = LabPriceCheck(req.LabPrice, t.OutlabRate, req.ConfirmBelowCost);
+        if (check != null) return check;
+        var old = t.LabPrice;
         t.LabPrice = req.LabPrice; t.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(new { t.Id, t.LabPrice });
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "SET_LAB_PRICE", "LabTest", t.Id,
+            $"Before: LabPrice={old?.ToString("0.00") ?? "null"}; After: LabPrice={t.LabPrice:0.00}; OutlabRate={t.OutlabRate:0.00}; BelowCost={t.LabPrice < t.OutlabRate}; Confirmed={req.ConfirmBelowCost}", Ip);
+        return Ok(new { t.Id, t.LabPrice, Margin = t.LabPrice - t.OutlabRate });
     }
 
     [HttpPatch("tests/{id}/toggle")]
@@ -464,61 +648,122 @@ public class AdminController : ControllerBase
     }
 
     // ---------- Orders ----------
+    /// <summary>All material orders with payment mode/status, invoice number and amount due.</summary>
     [HttpGet("orders/materials")]
+    [ProducesResponseType(typeof(List<MaterialOrderDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<MaterialOrderDto>>> MaterialOrders([FromQuery] string? q, [FromQuery] int? status)
     {
         var labs = await _db.Labs.ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
-        var list = await _db.MaterialOrders.Include(o => o.Items).OrderByDescending(o => o.OrderedAtUtc).ToListAsync();
-        if (status.HasValue) list = list.Where(o => o.Status == status.Value).ToList();
+        var query = _db.MaterialOrders.Include(o => o.Items).AsQueryable();
+        if (status.HasValue) query = query.Where(o => o.Status == status.Value);
+        var list = await query.OrderByDescending(o => o.OrderedAtUtc).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
             list = list.Where(o => (o.Id + " " + labs.GetValueOrDefault(o.LabId, "") + " " + string.Join(" ", o.Items.Select(i => i.Name))).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
-        return Ok(list.Select(o => new MaterialOrderDto(
-            o.Id, o.LabId, labs.GetValueOrDefault(o.LabId, ""), o.OrderedAtUtc, o.Status,
-            TaxAndCsvHelpers.GetMaterialOrderStatusLabel(o.Status), o.Paid, o.PaymentMethod, o.PoNumber,
-            new OrderTotalsDto(o.Subtotal, TaxAndCsvHelpers.R2(o.Cgst + o.Sgst + o.Igst), o.Cgst, o.Sgst, o.Igst, o.Total, o.Igst == 0),
-            o.Items.Select(i => new MaterialOrderItemDto(i.MaterialId, i.Name, i.PackSize, i.HsnCode, i.Quantity, i.UnitPrice, i.GstRate, i.TaxAmount, i.LineTotal)).ToList()
-        )).ToList());
+        var f = await BillingSupport.OrderFinanceContext.LoadAsync(_db, list.Select(o => o.Id));
+        return Ok(list.Select(o => BillingSupport.MapMaterialOrder(o, labs.GetValueOrDefault(o.LabId, ""), f)).ToList());
     }
 
+    /// <summary>Moves a material order one step forward. 409 for cancelled orders and unpaid pay-now orders (BC-01).</summary>
     [HttpPatch("orders/materials/{id}/advance")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AdvanceMaterialOrder(string id)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM material_orders WHERE \"Id\" = {id} FOR UPDATE");
         var o = await _db.MaterialOrders.FindAsync(id);
         if (o == null) return NotFound();
+        if (o.CancelledAtUtc.HasValue) return Conflict(new { message = "This order is cancelled." });
+        if (o.PaymentMode == PaymentModes.Now && !o.Paid)
+            return Conflict(new { message = "Payment pending: a pay-now order can be processed only after the online payment is confirmed." });
         if (o.Status >= 4) return BadRequest(new { message = "Order is already delivered." });
         o.Status++;
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "ADVANCE_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Status={o.Status}", HttpContext.Connection.RemoteIpAddress?.ToString());
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "ADVANCE_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Status={o.Status}", Ip);
+        await tx.CommitAsync();
         return Ok(new { o.Id, o.Status, StatusLabel = TaxAndCsvHelpers.GetMaterialOrderStatusLabel(o.Status) });
     }
 
-    public record RecordMaterialPaymentRequest(string? Method);
-
-    [HttpPatch("orders/materials/{id}/record-payment")]
-    public async Task<IActionResult> RecordMaterialPayment(string id, [FromBody] RecordMaterialPaymentRequest req)
+    /// <summary>
+    /// Records a manual (offline) payment for a material or test order (BC-22, FA-11). kind = "materials" | "tests".
+    /// The amount must equal the amount due (invoice total minus credit notes). Blocked while an online payment is open.
+    /// The old route PATCH /api/admin/orders/materials/{id}/record-payment is the same action (kind = materials).
+    /// </summary>
+    [HttpPatch("orders/{kind}/{id}/record-payment")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> RecordPayment(string kind, string id, [FromBody] RecordPaymentRequest req)
     {
-        var o = await _db.MaterialOrders.FindAsync(id);
-        if (o == null) return NotFound();
-        if (o.Paid) return BadRequest(new { message = "Order is already marked paid." });
-
-        var method = string.IsNullOrWhiteSpace(req?.Method) ? "Bank transfer" : req.Method.Trim();
-        o.Paid = true;
-        o.PaymentMethod = method;
-
-        var invoice = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == o.Id && i.OrderKind == "m");
-        if (invoice != null)
+        var k = kind.ToLowerInvariant() switch
         {
-            invoice.Paid = true;
-            invoice.PaymentMethod = method;
-        }
+            "materials" or "material" or "m" => OrderKinds.Material,
+            "tests" or "test" or "t" => OrderKinds.Test,
+            _ => null
+        };
+        if (k == null) return NotFound();
+        var paidOn = DateTime.SpecifyKind(req.PaidOnUtc!.Value, DateTimeKind.Utc);
+        if (paidOn > DateTime.UtcNow.AddMinutes(5)) return BadRequest(new { message = "Payment date cannot be in the future." });
 
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "RECORD_MANUAL_PAYMENT", "MaterialOrder", o.Id, $"Method={method};Amount={o.Total}", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        MaterialOrder? mo = null;
+        TestOrder? to = null;
+        if (k == OrderKinds.Material)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM material_orders WHERE \"Id\" = {id} FOR UPDATE");
+            mo = await _db.MaterialOrders.FindAsync(id);
+        }
+        else
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {id} FOR UPDATE");
+            to = await _db.TestOrders.FindAsync(id);
+        }
+        if (mo == null && to == null) return NotFound();
+        var paid = mo?.Paid ?? to!.Paid;
+        var cancelledAt = mo?.CancelledAtUtc ?? to!.CancelledAtUtc;
+        var total = mo?.Total ?? to!.Total;
+        var labId = mo?.LabId ?? to!.LabId;
+        if (cancelledAt.HasValue) return Conflict(new { message = "This order is cancelled." });
+        if (paid) return Conflict(new { message = "Order is already marked paid." });
+        if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { id }, _payOptions.PendingWindow))
+            return Conflict(new { message = "An online payment is in progress for this order. Wait for it to complete or expire." });
+
+        var credits = await OrderFinance.CreditNotesByOrderAsync(_db, new[] { id });
+        var due = OrderFinance.AmountDueOf(false, null, total, credits.TryGetValue(id, out var c) ? c.ReducingDue : 0m);
+        if (due <= 0) return Conflict(new { message = "Nothing is due on this order." });
+        if (TaxAndCsvHelpers.R2(req.Amount) != due)
+            return BadRequest(new { message = $"Amount must equal the amount due ({due:0.00})." });
+
+        var method = req.Method.Trim();
+        var now = DateTime.UtcNow;
+        var before = $"Paid=false;PaymentMethod={(mo?.PaymentMethod ?? to!.PaymentMethod) ?? "null"};Mode={mo?.PaymentMode ?? to!.PaymentMode};AmountDue={due:0.00}";
+        var payment = new Payment
+        {
+            LabId = labId, Amount = due, Currency = "INR", Provider = PaymentProviders.Manual,
+            GatewayOrderId = $"manual_{Guid.NewGuid():N}", Status = PaymentStatuses.Paid, Method = method,
+            Reference = req.Reference.Trim(), PaidOnUtc = paidOn, RecordedByUserId = CurrentUserId,
+            CreatedAtUtc = now, ConfirmedAtUtc = now
+        };
+        payment.Orders.Add(new PaymentOrder { PaymentId = payment.Id, OrderId = id, OrderKind = k, Amount = due });
+        _db.Payments.Add(payment);
+        if (mo != null) { mo.Paid = true; mo.PaymentMethod = method; }
+        if (to != null) { to.Paid = true; to.PaymentMethod = method; }
+        var invoice = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == id);
+        if (invoice != null) { invoice.Paid = true; invoice.PaymentMethod = method; }
         await _db.SaveChangesAsync();
-        return Ok(new { o.Id, o.Paid, o.PaymentMethod });
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "RECORD_MANUAL_PAYMENT", k == OrderKinds.Material ? "MaterialOrder" : "TestOrder", id,
+            $"Before: {before}; After: Paid=true;PaymentMethod={method};Payment={payment.Id};Amount={due:0.00};Ref={payment.Reference};PaidOn={paidOn:yyyy-MM-dd}", Ip);
+        await tx.CommitAsync();
+        return Ok(new { Id = id, Paid = true, PaymentMethod = method, PaymentId = payment.Id, Amount = due });
     }
 
+    /// <summary>All test samples with both prices (Admin only), payment mode and payment status of the parent order.</summary>
     [HttpGet("orders/tests")]
+    [ProducesResponseType(typeof(List<TestSampleAdminDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<TestSampleAdminDto>>> TestOrders([FromQuery] string? q, [FromQuery] int? status)
     {
         var labs = await _db.Labs.ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
@@ -528,39 +773,69 @@ public class AdminController : ControllerBase
         var rows = orders.SelectMany(o => o.Samples.Select(s => new TestSampleAdminDto(
             s.SampleId, o.Id, o.LabId, labs.GetValueOrDefault(o.LabId, ""), s.OutlabId, outs.GetValueOrDefault(s.OutlabId, ""),
             o.OrderedAtUtc, s.TestName, s.SampleAndStorage, s.SacCode, s.GstRate, s.LabPrice, s.OutlabRate,
-            s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(s.Status), o.Paid, s.RejectionReason, s.ResultSummary, s.ReportFileName
+            s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(s.Status), o.Paid, s.RejectionReason, s.ResultSummary, s.ReportFileName,
+            o.PaymentMode, OrderFinance.PaymentStatusOf(o.Paid, o.PaymentMode, o.CancelledAtUtc, o.CancelReason)
         ))).ToList();
 
         if (status.HasValue) rows = rows.Where(r => r.Status == status.Value).ToList();
         if (!string.IsNullOrWhiteSpace(q))
             rows = rows.Where(r => (r.SampleId + " " + r.OrderId + " " + r.LabName + " " + r.OutlabName + " " + r.TestName).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "VIEW_TEST_ORDERS", "TestOrder", "*", $"Returned {rows.Count} samples", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "VIEW_TEST_ORDERS", "TestOrder", "*", $"Returned {rows.Count} samples", Ip);
         return Ok(rows);
     }
 
+    /// <summary>GST invoice PDF from the issued snapshot. 409 when the seller GSTIN is not configured yet.</summary>
     [HttpGet("invoices/{invoiceId}/pdf")]
+    [EnableRateLimiting(RateLimitPolicies.Exports)]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DownloadInvoicePdf(string invoiceId)
     {
         var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.Id == invoiceId);
         if (inv == null) return NotFound();
-        var lab = await _db.Labs.FindAsync(inv.LabId);
-        if (lab == null) return NotFound();
+        return await BillingSupport.InvoicePdfAsync(this, _db, _pdf, _audit, inv, CurrentUserId, UserRoles.Admin);
+    }
 
-        MaterialOrder? mo = null;
-        TestOrder? to = null;
-        if (inv.OrderKind == "m") mo = await _db.MaterialOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == inv.OrderId);
-        else to = await _db.TestOrders.Include(x => x.Samples).FirstOrDefaultAsync(x => x.Id == inv.OrderId);
+    /// <summary>All GST invoices, newest first. Filters: labId, status (Issued | Cancelled), orderKind (m | t).</summary>
+    [HttpGet("invoices")]
+    [ProducesResponseType(typeof(List<InvoiceDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<InvoiceDto>>> Invoices([FromQuery] string? labId, [FromQuery] string? status, [FromQuery] string? orderKind, [FromQuery] int take = 200)
+    {
+        var query = _db.Invoices.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(labId)) query = query.Where(i => i.LabId == labId);
+        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(i => i.Status == status);
+        if (!string.IsNullOrWhiteSpace(orderKind)) query = query.Where(i => i.OrderKind == orderKind);
+        var list = await query.OrderByDescending(i => i.IssuedAtUtc).Take(Math.Clamp(take, 1, 500)).ToListAsync();
+        var credits = await OrderFinance.CreditNotesByOrderAsync(_db, list.Select(i => i.OrderId));
+        return Ok(list.Select(i => BillingSupport.MapInvoice(i, credits.TryGetValue(i.OrderId, out var c) ? c : null)).ToList());
+    }
 
-        var dict = await _db.AppSettings.ToDictionaryAsync(s => s.Key, s => s.Value);
-        var bytes = _pdf.GenerateInvoicePdf(
-            inv, lab,
-            dict.GetValueOrDefault("SellerName", VMartConstants.DefaultSellerName),
-            dict.GetValueOrDefault("SellerAddress", VMartConstants.DefaultSellerAddress),
-            dict.GetValueOrDefault("SellerGstin", VMartConstants.DefaultSellerGstin),
-            mo, to);
-        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "DOWNLOAD_INVOICE", "Invoice", inv.Id, null, HttpContext.Connection.RemoteIpAddress?.ToString());
-        return File(bytes, "application/pdf", $"{inv.Id}.pdf");
+    // ---------- Credit notes (BC-05) ----------
+    /// <summary>All credit notes, newest first (optional labId filter, take max 500).</summary>
+    [HttpGet("credit-notes")]
+    [ProducesResponseType(typeof(List<CreditNoteDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<CreditNoteDto>>> CreditNotes([FromQuery] string? labId, [FromQuery] int take = 200)
+    {
+        var labs = await _db.Labs.ToDictionaryAsync(l => l.Id, l => l.Name);
+        var query = _db.CreditNotes.AsNoTracking().Include(c => c.Lines).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(labId)) query = query.Where(c => c.LabId == labId);
+        var list = await query.OrderByDescending(c => c.IssuedAtUtc).Take(Math.Clamp(take, 1, 500)).ToListAsync();
+        return Ok(list.Select(c => BillingSupport.MapCreditNote(c, labs.GetValueOrDefault(c.LabId, ""))).ToList());
+    }
+
+    /// <summary>Credit note PDF from the issued snapshot. 409 when the seller GSTIN is not configured yet (Production).</summary>
+    [HttpGet("credit-notes/{id}/pdf")]
+    [EnableRateLimiting(RateLimitPolicies.Exports)]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DownloadCreditNotePdf(string id)
+    {
+        var cn = await _db.CreditNotes.FirstOrDefaultAsync(c => c.Id == id);
+        if (cn == null) return NotFound();
+        return await BillingSupport.CreditNotePdfAsync(this, _db, _pdf, _audit, cn, CurrentUserId, UserRoles.Admin);
     }
 
     [HttpGet("samples/{sampleId}/report-link")]
@@ -575,7 +850,9 @@ public class AdminController : ControllerBase
     }
 
     // ---------- Settings & Audit Logs ----------
+    /// <summary>Seller settings including the derived 2-digit seller GST state code.</summary>
     [HttpGet("settings")]
+    [ProducesResponseType(typeof(AppSettingsDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<AppSettingsDto>> GetSettings()
     {
         var dict = await _db.AppSettings.ToDictionaryAsync(s => s.Key, s => s.Value);
@@ -584,13 +861,25 @@ public class AdminController : ControllerBase
             dict.GetValueOrDefault("SellerState", VMartConstants.DefaultSellerState),
             dict.GetValueOrDefault("SellerGstin", VMartConstants.DefaultSellerGstin),
             dict.GetValueOrDefault("SellerAddress", VMartConstants.DefaultSellerAddress),
-            dict.GetValueOrDefault("LogoUrl", VMartConstants.DefaultLogoUrl)
+            dict.GetValueOrDefault("LogoUrl", VMartConstants.DefaultLogoUrl),
+            GstStates.Resolve(dict.GetValueOrDefault("SellerGstin"), dict.GetValueOrDefault("SellerStateCode"),
+                dict.GetValueOrDefault("SellerState", VMartConstants.DefaultSellerState)) ?? ""
         ));
     }
 
+    /// <summary>
+    /// Updates seller details used for NEW GST documents (issued invoices keep their snapshot).
+    /// SellerGstin must be a valid GSTIN when given; SellerStateCode is derived from it (or from SellerState).
+    /// </summary>
     [HttpPut("settings")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> UpdateSettings([FromBody] AppSettingsDto req)
     {
+        var gstin = (req.SellerGstin ?? "").Trim().ToUpperInvariant();
+        var (sellerCode, codeError) = BillingSupport.ResolveLabStateCode(gstin, req.SellerStateCode, req.SellerState);
+        if (codeError != null) return BadRequest(new { message = codeError.Replace("GSTIN", "Seller GSTIN") });
+        var before = await _db.AppSettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value);
         async Task Set(string k, string v)
         {
             var s = await _db.AppSettings.FindAsync(k);
@@ -599,10 +888,13 @@ public class AdminController : ControllerBase
         }
         await Set("SellerName", req.SellerName);
         await Set("SellerState", req.SellerState);
-        await Set("SellerGstin", req.SellerGstin);
+        await Set("SellerGstin", gstin);
+        await Set("SellerStateCode", sellerCode!);
         await Set("SellerAddress", req.SellerAddress);
         await Set("LogoUrl", req.LogoUrl);
         await _db.SaveChangesAsync();
+        await _audit.LogAsync(CurrentUserId, UserRoles.Admin, "UPDATE_SETTINGS", "AppSetting", "seller",
+            $"Before: Gstin={before.GetValueOrDefault("SellerGstin")};State={before.GetValueOrDefault("SellerState")};Code={before.GetValueOrDefault("SellerStateCode")}; After: Gstin={gstin};State={req.SellerState};Code={sellerCode}", Ip);
         return NoContent();
     }
 

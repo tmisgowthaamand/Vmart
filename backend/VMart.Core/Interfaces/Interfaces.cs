@@ -46,16 +46,45 @@ public interface IFileStorageService
     Task DeleteIfExistsAsync(string? storageKey);
 }
 
+/// <summary>Renders GST documents ONLY from their issued snapshot (BC-04, BC-14). Never reads live lab/settings rows.</summary>
 public interface IInvoicePdfService
 {
-    byte[] GenerateInvoicePdf(Invoice invoice, Lab lab, string sellerName, string sellerAddress, string sellerGstin, MaterialOrder? matOrder, TestOrder? testOrder);
+    /// <param name="creditNoted">Sum of credit notes against the invoice (printed as a note; the invoice itself is unchanged).</param>
+    byte[] RenderInvoice(Invoice invoice, IReadOnlyList<InvoiceLine> lines, decimal creditNoted);
+    byte[] RenderCreditNote(CreditNote creditNote, IReadOnlyList<CreditNoteLine> lines);
 }
 
+public sealed record GatewayOrderResult(string GatewayOrderId, long AmountPaise, string Currency);
+
+/// <summary>Normalised webhook event parsed from the raw gateway body.</summary>
+public sealed record GatewayWebhookEvent(
+    /// <summary>"paid" | "failed" | "ignored".</summary>
+    string Kind,
+    string EventName,
+    string? GatewayOrderId,
+    string? GatewayPaymentId,
+    long? AmountPaise,
+    string? Currency,
+    string? Method,
+    string? FailureReason);
+
+/// <summary>
+/// Payment gateway abstraction (BC-02). Provider chosen by PaymentGateway:Provider: "None" (default, no gateway
+/// configured: order creation fails, API returns 503) or "Simulated" (Development only). The real gateway adapter
+/// implements this interface once the company names its gateway.
+/// </summary>
 public interface IPaymentGatewayService
 {
-    Task<string> CreateGatewayOrderAsync(decimal amountInr, string receiptId);
-    /// <summary>Returns false when the webhook secret is not configured or the signature is missing/invalid. Never accepts unsigned webhooks.</summary>
-    bool VerifyWebhookSignature(string gatewayOrderId, string gatewayPaymentId, string status, decimal? amount, string? signature);
+    string ProviderName { get; }
+    /// <summary>Public key id for the browser checkout (never the secret). Null when the provider has none.</summary>
+    string? PublicKeyId { get; }
+    /// <summary>Header that carries the webhook signature (PaymentGateway:SignatureHeader, default X-Webhook-Signature).</summary>
+    string SignatureHeaderName { get; }
+    Task<GatewayOrderResult> CreateOrderAsync(long amountPaise, string currency, string receipt, CancellationToken ct = default);
+    /// <summary>HMAC-SHA256 of the RAW body with PaymentGateway:WebhookSecret, constant-time compare. False when the secret or signature is missing.</summary>
+    bool VerifyWebhook(ReadOnlySpan<byte> rawBody, string? signatureHeader);
+    /// <summary>Parses a verified body. Returns null when the JSON is not understood.</summary>
+    GatewayWebhookEvent? ParseWebhook(ReadOnlySpan<byte> rawBody);
 }
 
 public interface IOtpSender

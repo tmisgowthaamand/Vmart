@@ -43,6 +43,12 @@ if (!isDev)
     if (string.IsNullOrWhiteSpace(allowedHosts) || allowedHosts.Split(';').Any(h => h.Trim() == "*"))
         startupErrors.Add("AllowedHosts must list the API host names (semicolon-separated, no '*') outside Development.");
 }
+// BC-02: payment gateway provider. "None" (default, no gateway named yet) makes online payment return 503;
+// "Simulated" is a fake gateway refused outside Development.
+var paymentOptions = PaymentGatewayOptions.From(config, builder.Environment);
+startupErrors.AddRange(paymentOptions.Validate(builder.Environment));
+// BC-03: GST invoice numbers must stay within 16 characters.
+startupErrors.AddRange(DocumentNumberService.Validate(config));
 if (startupErrors.Count > 0)
     throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", startupErrors));
 
@@ -121,12 +127,25 @@ builder.Services.AddSingleton<AuthUserCodeRateLimiter>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IPasswordSetupService, PasswordSetupService>();
 builder.Services.AddSingleton<IFileStorageService, LocalPrivateFileStorageService>();
-builder.Services.AddScoped<IPaymentGatewayService, PaymentGatewayService>();
+builder.Services.AddSingleton(paymentOptions);
+if (paymentOptions.Provider == VMart.Core.Entities.PaymentProviders.Simulated)
+{
+    // Development only (guarded above and in the SimulatedPaymentGateway constructor).
+    builder.Services.AddScoped<IPaymentGatewayService, SimulatedPaymentGateway>();
+}
+else
+{
+    // Real gateway adapter goes here once the company names the gateway (register it with a non-logging HttpClient).
+    builder.Services.AddScoped<IPaymentGatewayService, NotConfiguredPaymentGateway>();
+}
+builder.Services.AddScoped<DocumentNumberService>();
+// BC-01 / BC-19: expires stale Created payments and unpaid pay-now orders every minute.
+builder.Services.AddHostedService<PendingPaymentExpiryService>();
 // BA-17: the 2Factor URL contains the API key and OTP, so never log this client's requests.
 builder.Services.AddHttpClient<IOtpSender, TwoFactorOtpSender>().RemoveAllLoggers();
 builder.Services.AddScoped<IClientMasterSync, ClientMasterSyncService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
-builder.Services.AddSingleton<IInvoicePdfService, SimpleInvoicePdfService>();
+builder.Services.AddSingleton<IInvoicePdfService, GstPdfService>();
 
 // ---------------- JWT Authentication ----------------
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -424,14 +443,18 @@ app.MapGet("/api/settings", async (VMartDbContext db) =>
 {
     var dict = await db.AppSettings.ToDictionaryAsync(s => s.Key, s => s.Value);
     var gstRaw = dict.GetValueOrDefault("DefaultTestGstRate", VMart.Core.Entities.VMartConstants.TestDefaultGst.ToString());
-    var gstRate = decimal.TryParse(gstRaw, out var parsedGst) ? parsedGst : VMart.Core.Entities.VMartConstants.TestDefaultGst;
+    // BA-15 / C5: only an allowed service rate is ever advertised; anything else falls back to 18.
+    var gstRate = decimal.TryParse(gstRaw, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedGst) && TaxAndCsvHelpers.IsAllowedServiceGstRate(parsedGst)
+        ? parsedGst : VMart.Core.Entities.VMartConstants.TestDefaultGst;
     return Microsoft.AspNetCore.Http.Results.Ok(new
     {
         sellerName = dict.GetValueOrDefault("SellerName", VMart.Core.Entities.VMartConstants.DefaultSellerName),
         sellerState = dict.GetValueOrDefault("SellerState", VMart.Core.Entities.VMartConstants.DefaultSellerState),
         logoUrl = dict.GetValueOrDefault("LogoUrl", VMart.Core.Entities.VMartConstants.DefaultLogoUrl),
         defaultTestGstRate = gstRate,
-        defaultTestSacCode = dict.GetValueOrDefault("DefaultTestSacCode", VMart.Core.Entities.VMartConstants.TestDefaultSac)
+        defaultTestSacCode = dict.GetValueOrDefault("DefaultTestSacCode", VMart.Core.Entities.VMartConstants.TestDefaultSac),
+        gstSlabs = VMart.Core.Entities.VMartConstants.GstSlabs,
+        serviceGstRates = VMart.Core.Entities.VMartConstants.ServiceGstRates
     });
 });
 app.MapControllers();

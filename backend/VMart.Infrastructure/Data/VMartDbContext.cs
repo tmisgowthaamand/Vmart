@@ -50,12 +50,29 @@ public class VMartDbContext : DbContext
     public DbSet<TestSample> TestSamples => Set<TestSample>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
+    public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
+    public DbSet<CreditNoteLine> CreditNoteLines => Set<CreditNoteLine>();
+    public DbSet<NumberSeries> NumberSeries => Set<NumberSeries>();
+    public DbSet<OutlabSettlement> OutlabSettlements => Set<OutlabSettlement>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+
+    /// <summary>Postgres sequences for order IDs and login codes (BC-03, BC-16). Gaps are fine for these.</summary>
+    public const string MaterialOrderSeq = "material_order_number_seq";
+    public const string TestOrderSeq = "test_order_number_seq";
+    public const string LabCodeSeq = "lab_code_seq";
+    public const string OutlabCodeSeq = "outlab_code_seq";
 
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+
+        b.HasSequence<long>(MaterialOrderSeq).StartsAt(1).IncrementsBy(1);
+        b.HasSequence<long>(TestOrderSeq).StartsAt(1).IncrementsBy(1);
+        b.HasSequence<long>(LabCodeSeq).StartsAt(1).IncrementsBy(1);
+        b.HasSequence<long>(OutlabCodeSeq).StartsAt(1).IncrementsBy(1);
 
         b.Entity<AppUser>(e =>
         {
@@ -133,6 +150,8 @@ public class VMartDbContext : DbContext
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.ClientCode).IsUnique();
             e.Property(x => x.CreditLimit).HasPrecision(18, 2);
+            e.Property(x => x.CreditBalance).HasPrecision(18, 2);
+            e.Property(x => x.StateCode).HasMaxLength(2);
         });
 
         b.Entity<Outlab>(e =>
@@ -156,6 +175,9 @@ public class VMartDbContext : DbContext
             e.ToTable("material_orders");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.LabId);
+            e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
+            e.Property(x => x.PaymentMode).HasMaxLength(10);
+            e.Property(x => x.CancelReason).HasMaxLength(40);
             e.Property(x => x.Subtotal).HasPrecision(18, 2);
             e.Property(x => x.Cgst).HasPrecision(18, 2);
             e.Property(x => x.Sgst).HasPrecision(18, 2);
@@ -179,6 +201,9 @@ public class VMartDbContext : DbContext
             e.ToTable("test_orders");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.LabId);
+            e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
+            e.Property(x => x.PaymentMode).HasMaxLength(10);
+            e.Property(x => x.CancelReason).HasMaxLength(40);
             e.Property(x => x.Subtotal).HasPrecision(18, 2);
             e.Property(x => x.Cgst).HasPrecision(18, 2);
             e.Property(x => x.Sgst).HasPrecision(18, 2);
@@ -204,11 +229,87 @@ public class VMartDbContext : DbContext
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.LabId);
             e.HasIndex(x => x.OrderId).IsUnique();
+            e.HasIndex(x => x.InvoiceNumber).IsUnique();
+            e.Property(x => x.InvoiceNumber).HasMaxLength(40);
+            e.Property(x => x.FinancialYear).HasMaxLength(5);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.SellerStateCode).HasMaxLength(2);
+            e.Property(x => x.BuyerStateCode).HasMaxLength(2);
+            e.Property(x => x.SellerGstin).HasMaxLength(15);
+            e.Property(x => x.BuyerGstin).HasMaxLength(15);
             e.Property(x => x.Subtotal).HasPrecision(18, 2);
             e.Property(x => x.Cgst).HasPrecision(18, 2);
             e.Property(x => x.Sgst).HasPrecision(18, 2);
             e.Property(x => x.Igst).HasPrecision(18, 2);
             e.Property(x => x.Total).HasPrecision(18, 2);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<InvoiceLine>(e =>
+        {
+            e.ToTable("invoice_lines");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.InvoiceId, x.LineNo });
+            e.HasIndex(x => x.SourceRef);
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.TaxableValue).HasPrecision(18, 2);
+            e.Property(x => x.GstRate).HasPrecision(5, 2);
+            e.Property(x => x.Cgst).HasPrecision(18, 2);
+            e.Property(x => x.Sgst).HasPrecision(18, 2);
+            e.Property(x => x.Igst).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+        });
+
+        b.Entity<CreditNote>(e =>
+        {
+            e.ToTable("credit_notes");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CreditNoteNumber).IsUnique();
+            e.HasIndex(x => x.InvoiceId);
+            e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => x.LabId);
+            e.Property(x => x.CreditNoteNumber).HasMaxLength(40);
+            e.Property(x => x.FinancialYear).HasMaxLength(5);
+            e.Property(x => x.AppliedAs).HasMaxLength(16);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.Property(x => x.SellerStateCode).HasMaxLength(2);
+            e.Property(x => x.BuyerStateCode).HasMaxLength(2);
+            e.Property(x => x.SellerGstin).HasMaxLength(15);
+            e.Property(x => x.BuyerGstin).HasMaxLength(15);
+            e.Property(x => x.Subtotal).HasPrecision(18, 2);
+            e.Property(x => x.Cgst).HasPrecision(18, 2);
+            e.Property(x => x.Sgst).HasPrecision(18, 2);
+            e.Property(x => x.Igst).HasPrecision(18, 2);
+            e.Property(x => x.Total).HasPrecision(18, 2);
+            e.HasOne<Invoice>().WithMany().HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.CreditNoteId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<CreditNoteLine>(e =>
+        {
+            e.ToTable("credit_note_lines");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.CreditNoteId, x.LineNo });
+            e.HasIndex(x => x.SourceRef);
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            e.Property(x => x.TaxableValue).HasPrecision(18, 2);
+            e.Property(x => x.GstRate).HasPrecision(5, 2);
+            e.Property(x => x.Cgst).HasPrecision(18, 2);
+            e.Property(x => x.Sgst).HasPrecision(18, 2);
+            e.Property(x => x.Igst).HasPrecision(18, 2);
+            e.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            e.Property(x => x.LineTotal).HasPrecision(18, 2);
+        });
+
+        b.Entity<NumberSeries>(e =>
+        {
+            e.ToTable("number_series");
+            e.HasKey(x => new { x.Series, x.FinancialYear });
+            e.Property(x => x.Series).HasMaxLength(16);
+            e.Property(x => x.FinancialYear).HasMaxLength(5);
         });
 
         b.Entity<Payment>(e =>
@@ -216,7 +317,33 @@ public class VMartDbContext : DbContext
             e.ToTable("payments");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.GatewayOrderId).IsUnique();
+            // BC-06: webhook idempotency; Postgres allows many NULLs in a unique index.
+            e.HasIndex(x => x.GatewayPaymentId).IsUnique();
+            e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            e.HasIndex(x => x.LabId);
             e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Provider).HasMaxLength(20);
+            e.Property(x => x.Status).HasMaxLength(24);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.HasMany(x => x.Orders).WithOne().HasForeignKey(o => o.PaymentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PaymentOrder>(e =>
+        {
+            e.ToTable("payment_orders");
+            e.HasKey(x => new { x.PaymentId, x.OrderId });
+            e.HasIndex(x => x.OrderId);
+            e.Property(x => x.OrderKind).HasMaxLength(1);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+        });
+
+        b.Entity<OutlabSettlement>(e =>
+        {
+            e.ToTable("outlab_settlements");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.OutlabId);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.Reference).HasMaxLength(100);
         });
 
         b.Entity<AuditLog>(e =>

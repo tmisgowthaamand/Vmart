@@ -36,5 +36,12 @@ services:
         sync: false
       - key: PaymentGateway__WebhookSecret
         sync: false
+      # Gateway not named yet (BC-02): Provider None -> online payment returns 503. Keys reserved for the real adapter.
+      - key: PaymentGateway__Provider
+        value: None
+      - key: PaymentGateway__KeyId
+        sync: false
+      - key: PaymentGateway__KeySecret
+        sync: false
       - key: Storage__PrivateRoot
         value: /var/vmart/private_storage

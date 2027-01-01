@@ -20,7 +20,22 @@ public static class VMartConstants
     public const string TestDefaultSac = "999312";
     public const decimal TestDefaultGst = 18m;
 
-    public static readonly int[] MaterialGstSlabs = { 0, 5, 12, 18, 28 };
+    /// <summary>
+    /// GST slabs accepted for materials AND tests/services on create/update (BA-15, BC-12, BC-31): 0, 5, 18, 40 %.
+    /// Existing rows with older rates (12/28) are not rewritten; they are only rejected when a new non-slab rate is submitted.
+    /// </summary>
+    public static readonly int[] GstSlabs = { 0, 5, 18, 40 };
+    /// <summary>Kept for callers of the old name; same list as <see cref="GstSlabs"/>.</summary>
+    public static readonly int[] MaterialGstSlabs = GstSlabs;
+    /// <summary>User-facing message built from the slab list.</summary>
+    public static string GstSlabMessage => $"GST rate must be one of: {string.Join(", ", GstSlabs)}%.";
+
+    /// <summary>
+    /// GST rates accepted for tests/services (SAC, default 18 % with SAC 999312). Kept separate from the material
+    /// slabs so Accounts can change one without the other (pending sign-off E4).
+    /// </summary>
+    public static readonly int[] ServiceGstRates = { 0, 5, 18, 40 };
+    public static string ServiceGstRateMessage => $"Test/service GST rate must be one of: {string.Join(", ", ServiceGstRates)}%.";
     public static readonly string[] MaterialOrderStatuses = { "Placed", "Approved", "Packed", "Dispatched", "Delivered" };
     public static readonly string[] SampleStatuses = { "Ordered", "Collected", "Received", "In testing", "Report ready" };
     public static readonly string[] RejectionReasons =
@@ -31,6 +46,78 @@ public static class VMartConstants
         "Temperature not kept",
         "Label does not match"
     };
+}
+
+/// <summary>How the lab chose to pay for an order (BC-01). Stored on the order.</summary>
+public static class PaymentModes
+{
+    /// <summary>Pay online before the order is processed. Hidden from outlabs / not advanced until paid; expires if unpaid.</summary>
+    public const string Now = "now";
+    /// <summary>On the lab's credit limit (limit &gt; 0 and due + total &lt;= limit).</summary>
+    public const string Credit = "credit";
+}
+
+/// <summary>Derived payment status returned in order DTOs.</summary>
+public static class OrderPaymentStatuses
+{
+    public const string Paid = "Paid";
+    /// <summary>Pay-now order waiting for the gateway confirmation.</summary>
+    public const string Pending = "Pending";
+    /// <summary>Credit order not yet paid.</summary>
+    public const string Due = "Due";
+    /// <summary>Pay-now order cancelled automatically because it was not paid in time.</summary>
+    public const string Expired = "Expired";
+    public const string Cancelled = "Cancelled";
+}
+
+public static class PaymentStatuses
+{
+    public const string Created = "Created";
+    public const string Paid = "Paid";
+    public const string Failed = "Failed";
+    /// <summary>Created gateway payment older than PaymentGateway:PendingOrderMinutes (BC-19).</summary>
+    public const string Expired = "Expired";
+    /// <summary>Money may have been captured but could not be applied (amount/currency mismatch, orders already paid or cancelled). Needs manual action.</summary>
+    public const string NeedsReconciliation = "NeedsReconciliation";
+}
+
+public static class PaymentProviders
+{
+    /// <summary>No gateway configured (default until the company names its gateway): online payment returns 503.</summary>
+    public const string None = "None";
+    /// <summary>Development-only fake gateway. Startup fails if selected outside Development.</summary>
+    public const string Simulated = "Simulated";
+    /// <summary>Payment recorded by Admin (bank transfer, cheque, ...).</summary>
+    public const string Manual = "Manual";
+    /// <summary>Payments created before the gateway abstraction (migration backfill).</summary>
+    public const string Legacy = "Legacy";
+}
+
+public static class DocumentStatuses
+{
+    public const string Issued = "Issued";
+    public const string Cancelled = "Cancelled";
+}
+
+public static class OrderKinds
+{
+    public const string Material = "m";
+    public const string Test = "t";
+}
+
+/// <summary>How a credit note amount is settled (BC-05).</summary>
+public static class CreditNoteApplications
+{
+    /// <summary>Order was unpaid: the credit reduces the amount due on that order.</summary>
+    public const string ReducesDue = "ReducesDue";
+    /// <summary>Order was already paid: the credit is added to <see cref="Lab.CreditBalance"/>.</summary>
+    public const string LabCredit = "LabCredit";
+}
+
+public static class CancelReasons
+{
+    public const string ByLab = "CancelledByLab";
+    public const string PaymentExpired = "PaymentExpired";
 }
 
 public class AppUser
@@ -163,7 +250,11 @@ public class Lab
     public string ClientCode { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public string Gstin { get; set; } = string.Empty;
+    /// <summary>2-digit GST state code (BC-13). From the GSTIN's first two digits when a GSTIN is present, else from the state name.</summary>
+    public string StateCode { get; set; } = string.Empty;
     public decimal CreditLimit { get; set; }
+    /// <summary>Credit owed to the lab from credit notes on paid orders (BC-05). Not yet usable for payment (see API_CHANGES pending).</summary>
+    public decimal CreditBalance { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
@@ -206,6 +297,13 @@ public class MaterialOrder
     public int Status { get; set; } // 0..4
     public bool Paid { get; set; }
     public string? PaymentMethod { get; set; }
+    /// <summary><see cref="PaymentModes"/>: "now" | "credit".</summary>
+    public string PaymentMode { get; set; } = PaymentModes.Credit;
+    /// <summary>Pay-now only: the order is cancelled automatically if still unpaid after this time.</summary>
+    public DateTime? PaymentExpiresAtUtc { get; set; }
+    /// <summary>Soft cancel (BC-04). Orders are never deleted.</summary>
+    public DateTime? CancelledAtUtc { get; set; }
+    public string? CancelReason { get; set; }
     public string? PoNumber { get; set; }
     public string BuyerState { get; set; } = "Telangana";
     public decimal Subtotal { get; set; }
@@ -238,6 +336,13 @@ public class TestOrder
     public DateTime OrderedAtUtc { get; set; } = DateTime.UtcNow;
     public bool Paid { get; set; }
     public string? PaymentMethod { get; set; }
+    /// <summary><see cref="PaymentModes"/>: "now" | "credit".</summary>
+    public string PaymentMode { get; set; } = PaymentModes.Credit;
+    /// <summary>Pay-now only: the order is cancelled automatically if still unpaid after this time.</summary>
+    public DateTime? PaymentExpiresAtUtc { get; set; }
+    /// <summary>Soft cancel (BC-04). Orders are never deleted.</summary>
+    public DateTime? CancelledAtUtc { get; set; }
+    public string? CancelReason { get; set; }
     public string BuyerState { get; set; } = "Telangana";
     public string PatientName { get; set; } = string.Empty;
     public int PatientAge { get; set; }
@@ -277,14 +382,40 @@ public class TestSample
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>
+/// GST tax invoice. Immutable once issued (BC-04): seller, buyer and line items are snapshotted at issue and the PDF is
+/// built only from this snapshot. Cancelling sets <see cref="Status"/> = Cancelled; rejections create credit notes.
+/// Only <see cref="Paid"/>/<see cref="PaymentMethod"/> (settlement state) change later, plus a one-time fill of an empty
+/// <see cref="SellerGstin"/> (see the PDF endpoint).
+/// </summary>
 public class Invoice
 {
-    public string Id { get; set; } = string.Empty; // INV-MT-2013 or INV-TS-2014
-    public string OrderKind { get; set; } = "m"; // m | t
+    /// <summary>Technical key used in routes: "INV-{orderId}".</summary>
+    public string Id { get; set; } = string.Empty;
+    /// <summary>Legal invoice number from the financial-year series, e.g. "VM/26-27/000001" (BC-03). Legacy rows keep their old Id.</summary>
+    public string InvoiceNumber { get; set; } = string.Empty;
+    /// <summary>Indian financial year label, e.g. "26-27".</summary>
+    public string FinancialYear { get; set; } = string.Empty;
+    public string OrderKind { get; set; } = OrderKinds.Material; // m | t
     public string OrderId { get; set; } = string.Empty;
     public string LabId { get; set; } = string.Empty;
+    public string Status { get; set; } = DocumentStatuses.Issued;
+    public DateTime? CancelledAtUtc { get; set; }
+
+    public string SellerName { get; set; } = string.Empty;
+    public string SellerAddress { get; set; } = string.Empty;
+    public string SellerGstin { get; set; } = string.Empty;
     public string SellerState { get; set; } = VMartConstants.DefaultSellerState;
+    public string SellerStateCode { get; set; } = string.Empty;
+
+    public string BuyerName { get; set; } = string.Empty;
+    public string BuyerAddress { get; set; } = string.Empty;
+    public string BuyerGstin { get; set; } = string.Empty;
     public string BuyerState { get; set; } = string.Empty;
+    public string BuyerStateCode { get; set; } = string.Empty;
+    /// <summary>CGST+SGST when true, IGST when false. Decided once at issue from the state codes.</summary>
+    public bool IsIntraState { get; set; }
+
     public decimal Subtotal { get; set; }
     public decimal Cgst { get; set; }
     public decimal Sgst { get; set; }
@@ -293,22 +424,142 @@ public class Invoice
     public bool Paid { get; set; }
     public string? PaymentMethod { get; set; }
     public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
+    public List<InvoiceLine> Lines { get; set; } = new();
+}
+
+/// <summary>Snapshot line of an invoice (BC-04). Tax is rounded per line (BC-25).</summary>
+public class InvoiceLine
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string InvoiceId { get; set; } = string.Empty;
+    public int LineNo { get; set; }
+    /// <summary>MaterialId for material orders, SampleId for test orders.</summary>
+    public string SourceRef { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string HsnSac { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TaxableValue { get; set; }
+    public decimal GstRate { get; set; }
+    public decimal Cgst { get; set; }
+    public decimal Sgst { get; set; }
+    public decimal Igst { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+/// <summary>GST credit note linked to an invoice (BC-05). Own financial-year series "CN/26-27/000001".</summary>
+public class CreditNote
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string CreditNoteNumber { get; set; } = string.Empty;
+    public string FinancialYear { get; set; } = string.Empty;
+    public string InvoiceId { get; set; } = string.Empty;
+    public string InvoiceNumber { get; set; } = string.Empty;
+    public string OrderKind { get; set; } = OrderKinds.Test;
+    public string OrderId { get; set; } = string.Empty;
+    public string LabId { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    /// <summary><see cref="CreditNoteApplications"/>.</summary>
+    public string AppliedAs { get; set; } = CreditNoteApplications.ReducesDue;
+
+    public string SellerName { get; set; } = string.Empty;
+    public string SellerAddress { get; set; } = string.Empty;
+    public string SellerGstin { get; set; } = string.Empty;
+    public string SellerState { get; set; } = string.Empty;
+    public string SellerStateCode { get; set; } = string.Empty;
+    public string BuyerName { get; set; } = string.Empty;
+    public string BuyerAddress { get; set; } = string.Empty;
+    public string BuyerGstin { get; set; } = string.Empty;
+    public string BuyerState { get; set; } = string.Empty;
+    public string BuyerStateCode { get; set; } = string.Empty;
+    public bool IsIntraState { get; set; }
+
+    public decimal Subtotal { get; set; }
+    public decimal Cgst { get; set; }
+    public decimal Sgst { get; set; }
+    public decimal Igst { get; set; }
+    public decimal Total { get; set; }
+    public string? CreatedByUserId { get; set; }
+    public string? CreatedByRole { get; set; }
+    public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
+    public List<CreditNoteLine> Lines { get; set; } = new();
+}
+
+public class CreditNoteLine
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string CreditNoteId { get; set; } = string.Empty;
+    public int LineNo { get; set; }
+    public string SourceRef { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string HsnSac { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TaxableValue { get; set; }
+    public decimal GstRate { get; set; }
+    public decimal Cgst { get; set; }
+    public decimal Sgst { get; set; }
+    public decimal Igst { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+/// <summary>Gapless per-financial-year counter (BC-03). Incremented with a row lock inside the issuing transaction.</summary>
+public class NumberSeries
+{
+    public string Series { get; set; } = string.Empty; // INV | CN
+    public string FinancialYear { get; set; } = string.Empty; // 26-27
+    public long LastValue { get; set; }
 }
 
 public class Payment
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string LabId { get; set; } = string.Empty;
-    public string OrderIdsCsv { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string Currency { get; set; } = "INR";
+    /// <summary><see cref="PaymentProviders"/>.</summary>
+    public string Provider { get; set; } = PaymentProviders.None;
     public string GatewayOrderId { get; set; } = string.Empty;
+    /// <summary>Unique when set: webhook idempotency key (BC-06).</summary>
     public string? GatewayPaymentId { get; set; }
-    public string Status { get; set; } = "Created"; // Created | Paid | Failed
+    /// <summary><see cref="PaymentStatuses"/>.</summary>
+    public string Status { get; set; } = PaymentStatuses.Created;
     public string? Method { get; set; }
+    /// <summary>Manual payments: bank/UTR/cheque reference.</summary>
+    public string? Reference { get; set; }
+    /// <summary>Manual payments: date the money was received.</summary>
+    public DateTime? PaidOnUtc { get; set; }
+    public string? RecordedByUserId { get; set; }
+    public string? StatusReason { get; set; }
     public string? RawWebhookPayload { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? ConfirmedAtUtc { get; set; }
+    public DateTime? UpdatedAtUtc { get; set; }
+    public List<PaymentOrder> Orders { get; set; } = new();
+}
+
+/// <summary>Orders covered by a payment (replaces Payment.OrderIdsCsv, BC-06/BC-17).</summary>
+public class PaymentOrder
+{
+    public string PaymentId { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
+    public string OrderKind { get; set; } = OrderKinds.Material;
+    /// <summary>Amount due on the order when the payment was created.</summary>
+    public decimal Amount { get; set; }
+}
+
+/// <summary>Money paid by AVMLabs to an outlab (BC-20).</summary>
+public class OutlabSettlement
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string OutlabId { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public DateTime PaidOnUtc { get; set; }
+    public string RecordedByUserId { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class AuditLog

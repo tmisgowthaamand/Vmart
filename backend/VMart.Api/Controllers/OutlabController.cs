@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using VMart.Core.DTOs;
 using VMart.Core.Entities;
@@ -30,17 +31,30 @@ public class OutlabController : ControllerBase
     private readonly IFileStorageService _storage;
     private readonly ITokenService _tokens;
     private readonly IAuditService _audit;
+    private readonly DocumentNumberService _numbers;
+    private readonly PaymentGatewayOptions _payOptions;
 
-    public OutlabController(VMartDbContext db, IFileStorageService storage, ITokenService tokens, IAuditService audit)
+    public OutlabController(VMartDbContext db, IFileStorageService storage, ITokenService tokens, IAuditService audit,
+        DocumentNumberService numbers, PaymentGatewayOptions payOptions)
     {
         _db = db;
         _storage = storage;
         _tokens = tokens;
         _audit = audit;
+        _numbers = numbers;
+        _payOptions = payOptions;
     }
 
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
     private string CurrentOutlabId => User.FindFirstValue("outlab_id") ?? string.Empty;
+
+    /// <summary>
+    /// BC-01: outlabs only see samples of orders that are released for processing: not cancelled, and either on
+    /// credit or already paid. Unpaid pay-now orders stay hidden (list, export, status, upload, report link).
+    /// </summary>
+    private IQueryable<TestSample> MyReleasedSamples() =>
+        _db.TestSamples.Where(s => s.OutlabId == CurrentOutlabId &&
+            _db.TestOrders.Any(o => o.Id == s.OrderId && o.CancelledAtUtc == null && (o.PaymentMode == PaymentModes.Credit || o.Paid)));
 
     [HttpGet("profile")]
     public async Task<ActionResult<OutlabPublicDto>> Profile()
@@ -50,7 +64,9 @@ public class OutlabController : ControllerBase
         return Ok(new OutlabPublicDto(ol.Id, ol.Name, ol.City, ol.State, ol.Accreditation, ol.IsActive));
     }
 
+    /// <summary>The outlab's samples (patient details, outlab rate only). Samples of unpaid pay-now and cancelled orders are not returned (BC-01).</summary>
     [HttpGet("samples")]
+    [ProducesResponseType(typeof(List<TestSampleForOutlabDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<TestSampleForOutlabDto>>> Samples([FromQuery] string? q, [FromQuery] int? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
     {
         var rows = await QueryMySamplesAsync(q, status, from, to);
@@ -58,7 +74,10 @@ public class OutlabController : ControllerBase
         return Ok(rows);
     }
 
+    /// <summary>CSV of the same released samples as GET samples (exports rate limit).</summary>
     [HttpGet("samples/export")]
+    [EnableRateLimiting(RateLimitPolicies.Exports)]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
     public async Task<IActionResult> ExportSamplesCsv([FromQuery] string? q, [FromQuery] int? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
     {
         var rows = await QueryMySamplesAsync(q, status, from, to);
@@ -82,51 +101,111 @@ public class OutlabController : ControllerBase
         return File(bytes, "text/csv; charset=utf-8", $"vmart-order-list-{DateTime.UtcNow:yyyy-MM-dd}.csv");
     }
 
+    /// <summary>
+    /// Moves a released sample forward, or rejects it (status &lt; 0, reason required). Rejection issues a GST credit note
+    /// for that sample's invoice line (own FY series) on unpaid AND paid orders: unpaid -&gt; reduces the amount due,
+    /// paid -&gt; added to the lab's credit balance. Response includes creditNoteNumber when one was issued.
+    /// </summary>
     [HttpPatch("samples/{sampleId}/status")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateSampleStatus(string sampleId, [FromBody] UpdateSampleStatusRequest req)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
-        var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == sampleId && s.OutlabId == CurrentOutlabId);
+        var orderId = await MyReleasedSamples().Where(s => s.SampleId == sampleId).Select(s => s.OrderId).FirstOrDefaultAsync();
+        if (orderId == null) return NotFound();
+        // Lock the parent order first so rejection, payment and cancel cannot interleave.
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {orderId} FOR UPDATE");
+        var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId);
         if (sample == null) return NotFound();
         if (sample.Status == 4) return BadRequest(new { message = "Report is already uploaded for this sample." });
         if (sample.Status < 0) return BadRequest(new { message = "Rejected samples cannot be updated." });
 
+        string? creditNoteNumber = null;
         if (req.Status < 0)
         {
             if (string.IsNullOrWhiteSpace(req.RejectionReason))
                 return BadRequest(new { message = "Rejection reason is required." });
-            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {sample.OrderId} FOR UPDATE");
-            var parentOrder = await _db.TestOrders.FindAsync(sample.OrderId);
-            if (parentOrder != null && parentOrder.Paid)
-                return BadRequest(new { message = "Order is already paid. Contact Admin/Accounts to issue a credit note before rejecting." });
-            var pendingCsvs = await _db.Payments.Where(p => p.Status == "Created" && p.LabId == (parentOrder != null ? parentOrder.LabId : "")).Select(p => p.OrderIdsCsv).ToListAsync();
-            var hasPendingPayment = pendingCsvs.Any(csv => csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sample.OrderId, StringComparer.Ordinal));
-            if (hasPendingPayment)
-                return BadRequest(new { message = "A payment is currently pending for this order. Try again after payment completes or expires." });
+            var reason = req.RejectionReason.Trim();
+            if (reason.Length > 300) return BadRequest(new { message = "Rejection reason must be at most 300 characters." });
+
+            var order = await _db.TestOrders.FirstAsync(o => o.Id == orderId);
+            if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { order.Id }, _payOptions.PendingWindow))
+                return Conflict(new { message = "A payment is currently pending for this order. Try again after payment completes or expires." });
+
+            // BC-05: the issued invoice is never edited. A credit note reverses this sample's invoice line:
+            // unpaid order -> reduces the amount due; paid order -> added to the lab's credit balance.
+            var inv = await _db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.OrderId == order.Id);
+            if (inv == null) return Conflict(new { message = "The invoice for this order was not found. Contact Admin." });
+            if (await _db.CreditNoteLines.AnyAsync(l => l.SourceRef == sample.SampleId && _db.CreditNotes.Any(c => c.Id == l.CreditNoteId && c.InvoiceId == inv.Id)))
+                return Conflict(new { message = "A credit note already exists for this sample." });
+
+            var reversed = inv.Lines.Where(l => l.SourceRef == sample.SampleId).ToList();
+            if (reversed.Count == 0)
+            {
+                // Fallback for an invoice line that cannot be matched: same rounding method as at issue.
+                var (calc, _) = TaxAndCsvHelpers.ComputeTax(new[] { new TaxAndCsvHelpers.TaxLineInput(sample.SampleId, $"{sample.TestName} (sample {sample.SampleId})", sample.SacCode, 1, sample.LabPrice, sample.GstRate) }, inv.IsIntraState);
+                reversed = calc.Select(l => new InvoiceLine
+                {
+                    SourceRef = l.Input.SourceRef, Description = l.Input.Description, HsnSac = l.Input.HsnSac, Quantity = 1,
+                    UnitPrice = l.Input.UnitPrice, TaxableValue = l.TaxableValue, GstRate = l.Input.GstRate,
+                    Cgst = l.Cgst, Sgst = l.Sgst, Igst = l.Igst, TaxAmount = l.TaxAmount, LineTotal = l.LineTotal
+                }).ToList();
+            }
+
+            var now = DateTime.UtcNow;
+            var appliedAs = order.Paid ? CreditNoteApplications.LabCredit : CreditNoteApplications.ReducesDue;
+            var (number, fy) = await _numbers.NextCreditNoteNumberAsync(now);
+            var cn = GstDocuments.BuildCreditNote(inv, reversed, number, fy, $"Sample {sample.SampleId} rejected: {reason}",
+                appliedAs, CurrentUserId, UserRoles.Outlab, now);
+            _db.CreditNotes.Add(cn);
+            if (appliedAs == CreditNoteApplications.LabCredit)
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM labs WHERE \"Id\" = {order.LabId} FOR UPDATE");
+                var lab = await _db.Labs.FirstAsync(l => l.Id == order.LabId);
+                lab.CreditBalance = TaxAndCsvHelpers.R2(lab.CreditBalance + cn.Total);
+            }
+            creditNoteNumber = cn.CreditNoteNumber;
             sample.Status = -1;
-            sample.RejectionReason = req.RejectionReason.Trim();
-            await RecalculateOrderAndInvoiceAsync(sample.OrderId);
+            sample.RejectionReason = reason;
+            sample.UpdatedAtUtc = now;
+            await _db.SaveChangesAsync();
+            await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "ISSUE_CREDIT_NOTE", "CreditNote", cn.Id,
+                $"Number={cn.CreditNoteNumber};Invoice={inv.InvoiceNumber};Sample={sample.SampleId};Total={cn.Total};AppliedAs={appliedAs}",
+                HttpContext.Connection.RemoteIpAddress?.ToString());
         }
         else
         {
             if (req.Status < sample.Status)
                 return BadRequest(new { message = "Sample status cannot move backwards." });
             sample.Status = req.Status;
+            sample.UpdatedAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
         }
-        sample.UpdatedAtUtc = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
         await tx.CommitAsync();
 
         await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "UPDATE_SAMPLE_STATUS", "TestSample", sampleId, $"Status={sample.Status}", HttpContext.Connection.RemoteIpAddress?.ToString());
-        return Ok(new { sample.SampleId, sample.Status, StatusLabel = TaxAndCsvHelpers.GetSampleStatusLabel(sample.Status) });
+        return Ok(new { sample.SampleId, sample.Status, StatusLabel = TaxAndCsvHelpers.GetSampleStatusLabel(sample.Status), creditNoteNumber });
     }
 
+    /// <summary>Uploads a report (PDF/JPG/PNG, max 10 MB) and/or result summary for a released sample; sets Report ready.</summary>
     [HttpPost("samples/{sampleId}/report")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10_000_000)]
     public async Task<IActionResult> UploadReport(string sampleId, [FromForm] string? resultSummary, IFormFile? file)
     {
-        var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == sampleId && s.OutlabId == CurrentOutlabId);
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var orderId = await MyReleasedSamples().Where(s => s.SampleId == sampleId).Select(s => s.OrderId).FirstOrDefaultAsync();
+        if (orderId == null) return NotFound();
+        // Same lock as status/rejection so a report cannot land on a sample that is being rejected (credit note).
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {orderId} FOR UPDATE");
+        var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId);
         if (sample == null) return NotFound();
         if (sample.Status < 0) return BadRequest(new { message = "Cannot upload a report for a rejected sample." });
 
@@ -156,15 +235,19 @@ public class OutlabController : ControllerBase
         sample.Status = 4;
         sample.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
         await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "UPLOAD_REPORT", "TestSample", sampleId, sample.ReportFileName ?? "Summary only", HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(new { sample.SampleId, sample.Status, sample.ReportFileName });
     }
 
+    /// <summary>15-minute signed download link for a released, report-ready sample.</summary>
     [HttpGet("samples/{sampleId}/report-link")]
+    [ProducesResponseType(typeof(ReportLinkResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportLinkResponse>> GetReportLink(string sampleId)
     {
-        var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == sampleId && s.OutlabId == CurrentOutlabId && s.Status == 4);
+        var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId && s.Status == 4);
         if (sample == null) return NotFound();
         var ttl = TimeSpan.FromMinutes(15);
         var token = _tokens.CreateReportDownloadToken(sampleId, CurrentUserId, UserRoles.Outlab, ttl);
@@ -226,7 +309,11 @@ public class OutlabController : ControllerBase
         return Ok(new { t.Id, t.IsActive });
     }
 
+    /// <summary>CSV import of the outlab's tests (uploads rate limit); imported tests await Admin pricing.</summary>
     [HttpPost("my-tests/import")]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
+    [ProducesResponseType(typeof(ImportResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5_000_000)]
     public async Task<ActionResult<ImportResultDto>> ImportMyTests(IFormFile? file)
@@ -254,7 +341,7 @@ public class OutlabController : ControllerBase
     private async Task<List<TestSampleForOutlabDto>> QueryMySamplesAsync(string? q, int? status, DateTime? from, DateTime? to)
     {
         var labs = await _db.Labs.ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
-        var samples = await _db.TestSamples.Where(s => s.OutlabId == CurrentOutlabId).ToListAsync();
+        var samples = await MyReleasedSamples().ToListAsync();
         var orderIds = samples.Select(s => s.OrderId).Distinct().ToList();
         var orders = await _db.TestOrders.Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id);
 
@@ -279,22 +366,5 @@ public class OutlabController : ControllerBase
             rows = rows.Where(r => (r.PatientName + " " + r.SampleId + " " + r.TestName + " " + r.SampleReference).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
         return rows;
-    }
-
-    private async Task RecalculateOrderAndInvoiceAsync(string orderId)
-    {
-        var order = await _db.TestOrders.Include(o => o.Samples).FirstOrDefaultAsync(o => o.Id == orderId);
-        if (order == null) return;
-        var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == orderId);
-        var sellerState = !string.IsNullOrWhiteSpace(inv?.SellerState)
-            ? inv.SellerState
-            : (await _db.AppSettings.FindAsync("SellerState"))?.Value ?? VMartConstants.DefaultSellerState;
-        var tot = TaxAndCsvHelpers.CalculateTotals(order.Samples.Where(s => s.Status >= 0).Select(s => (s.LabPrice, s.GstRate)), order.BuyerState, sellerState);
-        order.Subtotal = tot.Subtotal; order.Cgst = tot.Cgst; order.Sgst = tot.Sgst; order.Igst = tot.Igst; order.Total = tot.Total;
-
-        if (inv != null)
-        {
-            inv.Subtotal = tot.Subtotal; inv.Cgst = tot.Cgst; inv.Sgst = tot.Sgst; inv.Igst = tot.Igst; inv.Total = tot.Total;
-        }
     }
 }

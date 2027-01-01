@@ -11,22 +11,49 @@ public static class TaxAndCsvHelpers
 {
     public static decimal R2(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
-    public static OrderTotalsDto CalculateTotals(IEnumerable<(decimal TaxableAmount, decimal GstRate)> lines, string buyerState, string sellerState)
+    /// <summary>Intra-state supply when both 2-digit GST state codes are known and equal (BC-13).</summary>
+    public static bool IsIntraState(string? sellerStateCode, string? buyerStateCode) =>
+        !string.IsNullOrWhiteSpace(sellerStateCode) && !string.IsNullOrWhiteSpace(buyerStateCode) &&
+        string.Equals(sellerStateCode.Trim(), buyerStateCode.Trim(), StringComparison.Ordinal);
+
+    public sealed record TaxLineInput(string SourceRef, string Description, string HsnSac, decimal Quantity, decimal UnitPrice, decimal GstRate);
+
+    public sealed record TaxLineResult(TaxLineInput Input, decimal TaxableValue, decimal Cgst, decimal Sgst, decimal Igst, decimal TaxAmount, decimal LineTotal);
+
+    /// <summary>
+    /// The ONE GST rounding method used for orders, invoices and credit notes (BC-25):
+    /// 1. taxable value per line = round2(unit price x quantity);
+    /// 2. tax per line = round2(taxable x rate / 100);
+    /// 3. intra-state: CGST = round2(line tax / 2), SGST = line tax - CGST; inter-state: IGST = line tax;
+    /// 4. header values (subtotal, CGST, SGST, IGST, total) = plain sums of the rounded line values.
+    /// Rounding is half away from zero. Because the header is a sum of lines, lines always add up to the invoice.
+    /// </summary>
+    public static (List<TaxLineResult> Lines, OrderTotalsDto Totals) ComputeTax(IEnumerable<TaxLineInput> lines, bool isIntraState)
     {
-        var isIntra = string.Equals(buyerState?.Trim(), sellerState?.Trim(), StringComparison.OrdinalIgnoreCase);
-        decimal subtotal = 0, tax = 0;
-        foreach (var (amt, rate) in lines)
+        var results = new List<TaxLineResult>();
+        foreach (var l in lines)
         {
-            subtotal += amt;
-            tax += amt * rate / 100m;
+            var taxable = R2(l.UnitPrice * l.Quantity);
+            var tax = R2(taxable * l.GstRate / 100m);
+            decimal cgst = 0, sgst = 0, igst = 0;
+            if (isIntraState) { cgst = R2(tax / 2m); sgst = tax - cgst; }
+            else igst = tax;
+            results.Add(new TaxLineResult(l, taxable, cgst, sgst, igst, tax, taxable + tax));
         }
-        subtotal = R2(subtotal);
-        tax = R2(tax);
-        var cgst = isIntra ? R2(tax / 2m) : 0m;
-        var sgst = isIntra ? R2(tax - cgst) : 0m;
-        var igst = isIntra ? 0m : tax;
-        return new OrderTotalsDto(subtotal, tax, cgst, sgst, igst, R2(subtotal + tax), isIntra);
+        return (results, SumTotals(results.Select(r => (r.TaxableValue, r.Cgst, r.Sgst, r.Igst)), isIntraState));
     }
+
+    public static OrderTotalsDto SumTotals(IEnumerable<(decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst)> lines, bool isIntraState)
+    {
+        decimal sub = 0, c = 0, s = 0, i = 0;
+        foreach (var l in lines) { sub += l.Taxable; c += l.Cgst; s += l.Sgst; i += l.Igst; }
+        return new OrderTotalsDto(sub, c + s + i, c, s, i, sub + c + s + i, isIntraState);
+    }
+
+    public static bool IsAllowedGstSlab(decimal rate) => VMartConstants.GstSlabs.Any(s => s == rate);
+
+    /// <summary>Test/service GST rate check (C5).</summary>
+    public static bool IsAllowedServiceGstRate(decimal rate) => VMartConstants.ServiceGstRates.Any(s => s == rate);
 
     public static string GetMaterialOrderStatusLabel(int status) =>
         status >= 0 && status < VMartConstants.MaterialOrderStatuses.Length
@@ -66,8 +93,7 @@ public static class TaxAndCsvHelpers
         return bom.Concat(body).ToArray();
     }
 
-    public static bool IsAllowedMaterialGstSlab(decimal rate) =>
-        VMartConstants.MaterialGstSlabs.Any(s => s == rate);
+    public static bool IsAllowedMaterialGstSlab(decimal rate) => IsAllowedGstSlab(rate);
 
     public static bool HasValidMagicBytes(System.IO.Stream stream, string ext, out string safeContentType)
     {

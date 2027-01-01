@@ -138,17 +138,26 @@ public record LabDto(
     string Phone,
     string Gstin,
     decimal CreditLimit,
+    /// <summary>Unpaid credit-mode orders minus credit notes (this is what counts against CreditLimit).</summary>
     decimal DueAmount,
-    bool IsActive
+    bool IsActive,
+    /// <summary>2-digit GST state code.</summary>
+    string StateCode = "",
+    /// <summary>Credit owed to the lab from credit notes on paid orders.</summary>
+    decimal CreditBalance = 0,
+    /// <summary>Unpaid pay-now orders waiting for online payment.</summary>
+    decimal PayNowPendingAmount = 0
 );
 
 public record LabUpsertRequest(
-    [Required] string Name,
-    [Required] string Phone,
-    [Required] string City,
-    [Required] string State,
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(20)] string Phone,
+    [Required, MaxLength(100)] string City,
+    [Required, MaxLength(100)] string State,
     [MaxLength(15)] string? Gstin,
-    [Range(0, 100000000)] decimal CreditLimit
+    [Range(0, 100000000)] decimal CreditLimit,
+    /// <summary>Optional 2-digit GST state code. When a GSTIN is given the code comes from its first two digits and, if sent, must match (400 otherwise).</summary>
+    [MaxLength(2)] string? StateCode = null
 );
 
 public record OutlabDto(
@@ -225,8 +234,11 @@ public record TestAdminUpsertRequest(
     [Range(1, 180)] int TatDays,
     [Range(0, 10000000)] decimal OutlabRate,
     [Range(0, 10000000)] decimal? LabPrice,
-    string? SacCode = null,
-    [Range(0, 40)] decimal? GstRate = null
+    [MaxLength(8)] string? SacCode = null,
+    /// <summary>Must be one of the GST slabs 0/5/18/40. Default 18.</summary>
+    [Range(0, 40)] decimal? GstRate = null,
+    /// <summary>BC-28: required (true) when LabPrice is below OutlabRate.</summary>
+    bool ConfirmBelowCost = false
 );
 
 public record TestOutlabUpsertRequest(
@@ -237,7 +249,11 @@ public record TestOutlabUpsertRequest(
     [Range(0, 10000000)] decimal OutlabRate
 );
 
-public record SetLabPriceRequest([Range(0, 10000000)] decimal LabPrice);
+/// <summary>BC-28: LabPrice must be &gt; 0. Below the outlab rate (negative margin) needs ConfirmBelowCost = true.</summary>
+public record SetLabPriceRequest(
+    [Range(0.01, 10000000)] decimal LabPrice,
+    bool ConfirmBelowCost = false
+);
 
 // ---------- Orders ----------
 public record MaterialOrderItemInput(
@@ -274,7 +290,19 @@ public record MaterialOrderDto(
     string? PaymentMethod,
     string? PoNumber,
     OrderTotalsDto Totals,
-    List<MaterialOrderItemDto> Items
+    List<MaterialOrderItemDto> Items,
+    /// <summary>"now" | "credit".</summary>
+    string PaymentMode = "credit",
+    /// <summary>"Paid" | "Pending" | "Due" | "Expired" | "Cancelled".</summary>
+    string PaymentStatus = "Due",
+    string? InvoiceId = null,
+    string? InvoiceNumber = null,
+    /// <summary>Invoice total minus credit notes; 0 when paid or cancelled.</summary>
+    decimal AmountDue = 0,
+    /// <summary>Sum of credit notes issued against this order.</summary>
+    decimal CreditNoted = 0,
+    DateTime? PaymentExpiresAtUtc = null,
+    DateTime? CancelledAtUtc = null
 );
 
 public record PatientInfoInput(
@@ -313,7 +341,10 @@ public record TestSampleAdminDto(
     bool Paid,
     string? RejectionReason,
     string ResultSummary,
-    string? ReportFileName
+    string? ReportFileName,
+    string PaymentMode = "credit",
+    /// <summary>"Paid" | "Pending" | "Due" | "Expired" | "Cancelled" (of the parent order).</summary>
+    string PaymentStatus = "Due"
 );
 
 /// <summary>Lab sample view: NEVER includes OutlabRate.</summary>
@@ -348,7 +379,16 @@ public record TestOrderForLabDto(
     string SampleReference,
     string ReferringDoctor,
     OrderTotalsDto Totals,
-    List<TestSampleForLabDto> Samples
+    List<TestSampleForLabDto> Samples,
+    string PaymentMode = "credit",
+    /// <summary>"Paid" | "Pending" | "Due" | "Expired" | "Cancelled".</summary>
+    string PaymentStatus = "Due",
+    string? InvoiceId = null,
+    string? InvoiceNumber = null,
+    decimal AmountDue = 0,
+    decimal CreditNoted = 0,
+    DateTime? PaymentExpiresAtUtc = null,
+    DateTime? CancelledAtUtc = null
 );
 
 /// <summary>Public partner outlab info for Labs (NO phone, bank, or rates).</summary>
@@ -394,18 +434,25 @@ public record UpdateSampleStatusRequest(
 public record AdminOverviewDto(
     int MaterialOrdersToApprove,
     int SamplesInProgress,
+    /// <summary>Unpaid credit-mode orders minus credit notes.</summary>
     decimal DueFromLabs,
+    /// <summary>OutlabRate of report-ready samples on paid or credit orders minus recorded outlab settlements.</summary>
     decimal PayableToOutlabs,
     List<TestAdminDto> TestsAwaitingPrice,
-    List<MaterialDto> LowStockMaterials
+    List<MaterialDto> LowStockMaterials,
+    /// <summary>Unpaid pay-now orders still waiting for online payment (not yet expired).</summary>
+    decimal PayNowPendingAmount = 0,
+    int PayNowPendingCount = 0
 );
 
 public record AppSettingsDto(
-    string SellerName,
-    string SellerState,
-    string SellerGstin,
-    string SellerAddress,
-    string LogoUrl
+    [Required, MaxLength(200)] string SellerName,
+    [Required, MaxLength(100)] string SellerState,
+    [MaxLength(15)] string SellerGstin,
+    [MaxLength(500)] string SellerAddress,
+    [MaxLength(500)] string LogoUrl,
+    /// <summary>2-digit GST state code of the seller. Derived from SellerGstin (first two digits) or SellerState when omitted.</summary>
+    [MaxLength(2)] string? SellerStateCode = null
 );
 
 public record AuditLogDto(
@@ -436,29 +483,112 @@ public record InvoiceDto(
     decimal Total,
     bool Paid,
     string? PaymentMethod,
-    DateTime IssuedAtUtc
+    DateTime IssuedAtUtc,
+    string InvoiceNumber = "",
+    /// <summary>"Issued" | "Cancelled".</summary>
+    string Status = "Issued",
+    string SellerStateCode = "",
+    string BuyerStateCode = "",
+    decimal CreditNoted = 0,
+    decimal AmountDue = 0
+);
+
+public record CreditNoteLineDto(
+    int LineNo,
+    string SourceRef,
+    string Description,
+    string HsnSac,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal TaxableValue,
+    decimal GstRate,
+    decimal Cgst,
+    decimal Sgst,
+    decimal Igst,
+    decimal LineTotal
+);
+
+public record CreditNoteDto(
+    string Id,
+    string CreditNoteNumber,
+    string InvoiceId,
+    string InvoiceNumber,
+    string OrderKind,
+    string OrderId,
+    string LabId,
+    string LabName,
+    string Reason,
+    /// <summary>"ReducesDue" (order was unpaid) | "LabCredit" (order was paid; added to the lab's credit balance).</summary>
+    string AppliedAs,
+    bool IsIntraState,
+    decimal Subtotal,
+    decimal Cgst,
+    decimal Sgst,
+    decimal Igst,
+    decimal Total,
+    DateTime IssuedAtUtc,
+    List<CreditNoteLineDto> Lines
 );
 
 public record PaymentInitiateRequest(
-    [Required] List<string> OrderIds,
+    [Required, MinLength(1), MaxLength(100)] List<string> OrderIds,
     [MaxLength(40)] string? Method = null
 );
 
+/// <summary>Everything the frontend needs to open the gateway checkout. The order is marked paid only by the webhook.</summary>
 public record PaymentInitiateResponse(
     string PaymentId,
     string GatewayOrderId,
     decimal Amount,
+    long AmountPaise,
     string Currency,
+    /// <summary>Provider name, e.g. "Simulated" (Development only). A real gateway name once configured.</summary>
+    string Provider,
+    /// <summary>Public gateway key id for checkout (never the secret). Null for Simulated.</summary>
+    string? KeyId,
+    DateTime ExpiresAtUtc,
     string Message
 );
 
-public record PaymentWebhookRequest(
-    [Required] string GatewayOrderId,
-    [Required] string GatewayPaymentId,
-    [Required] string Status, // "paid" | "failed"
-    decimal? Amount,
+public record PaymentDto(
+    string Id,
+    List<string> OrderIds,
+    /// <summary>Deprecated: comma-joined OrderIds, kept for older clients.</summary>
+    string OrderIdsCsv,
+    decimal Amount,
+    string Currency,
+    string Provider,
+    string GatewayOrderId,
+    string? GatewayPaymentId,
+    string Status,
     string? Method,
-    string? Signature
+    string? Reference,
+    DateTime CreatedAtUtc,
+    DateTime? ConfirmedAtUtc
+);
+
+/// <summary>Admin manual payment (bank transfer, cheque, cash). Amount must equal the amount due on the order.</summary>
+public record RecordPaymentRequest(
+    [Required, MaxLength(40)] string Method,
+    [Range(0.01, 100000000)] decimal Amount,
+    [Required, MaxLength(100)] string Reference,
+    [Required] DateTime? PaidOnUtc
+);
+
+public record OutlabSettlementRequest(
+    [Range(0.01, 100000000)] decimal Amount,
+    [Required, MaxLength(100)] string Reference,
+    [Required] DateTime? PaidOnUtc
+);
+
+public record OutlabSettlementDto(
+    string Id,
+    string OutlabId,
+    decimal Amount,
+    string Reference,
+    DateTime PaidOnUtc,
+    string RecordedByUserId,
+    DateTime CreatedAtUtc
 );
 
 public record ReportLinkResponse(
