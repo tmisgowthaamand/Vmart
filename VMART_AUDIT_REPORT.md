@@ -60,7 +60,7 @@
 
 | Requirement | Before | After |
 | --- | :---: | :---: |
-| Password AND OTP both required | ❌ Either one gave access | ✅ Password → ticket → OTP → tokens |
+| Password AND OTP both required | ❌ Either one gave access | ⚠️ Setting `Auth:LoginMode`. Now `PasswordOrOtp` (owner decision): password or SMS OTP, each with lockout, caps and no user enumeration. `PasswordAndOtp` = Sir's requirement |
 | Lab/Outlab users can set a password | ❌ Random unknown password | ✅ Admin invite link + set password page |
 | Forgot / reset / change password | ❌ | ✅ OTP-verified |
 | Password policy | ❌ | ✅ 12+ chars, common-password block, BCrypt 12 |
