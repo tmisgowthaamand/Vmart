@@ -46,6 +46,54 @@ public class AppUser
     public string? OutlabId { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Consecutive failed password/OTP attempts since the last lockout or successful sign-in.</summary>
+    public int FailedLoginCount { get; set; }
+    /// <summary>Sign-in is refused until this time (UTC). Null = not locked.</summary>
+    public DateTime? LockoutEndUtc { get; set; }
+    /// <summary>Number of lockouts since the last successful sign-in. Drives the doubling lockout duration.</summary>
+    public int LockoutCount { get; set; }
+    /// <summary>Incremented on logout and password change. Access tokens carry it as the "tv" claim and are rejected when it differs.</summary>
+    public int TokenVersion { get; set; }
+    /// <summary>When the user last set their own password (null = never set; only a random unusable hash exists).</summary>
+    public DateTime? PasswordChangedAtUtc { get; set; }
+
+    /// <summary>Canonical form of a login ID: trimmed and upper-cased (invariant culture).</summary>
+    public static string NormalizeUserCode(string? userCode) => (userCode ?? string.Empty).Trim().ToUpperInvariant();
+}
+
+public static class MfaTicketPurposes
+{
+    public const string Login = "login";
+    public const string PasswordReset = "reset";
+}
+
+/// <summary>
+/// Short-lived, single-use ticket issued after step 1 (password verified, or forgot-password requested).
+/// The raw ticket is returned to the client once; only an HMAC of it is stored.
+/// </summary>
+public class MfaTicket
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string UserId { get; set; } = string.Empty;
+    public string TicketHash { get; set; } = string.Empty;
+    public string Purpose { get; set; } = MfaTicketPurposes.Login;
+    public int AttemptCount { get; set; }
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime? UsedAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>One-time invite token that lets a user set their first password (created by Admin or the bootstrap command).</summary>
+public class PasswordSetupToken
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string UserId { get; set; } = string.Empty;
+    public string TokenHash { get; set; } = string.Empty;
+    public string? CreatedByUserId { get; set; }
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime? UsedAtUtc { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class RefreshToken
@@ -63,6 +111,10 @@ public class OtpCode
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string UserId { get; set; } = string.Empty;
     public string CodeHash { get; set; } = string.Empty;
+    /// <summary>The MFA ticket this OTP belongs to. An OTP is only valid together with its ticket.</summary>
+    public string? TicketId { get; set; }
+    public string Purpose { get; set; } = MfaTicketPurposes.Login;
+    /// <summary>Failed guesses against this code. Summed over 24 h for the daily failed-OTP cap.</summary>
     public int AttemptCount { get; set; }
     public DateTime ExpiresAtUtc { get; set; }
     public bool Used { get; set; }

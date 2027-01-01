@@ -5,21 +5,71 @@ using System.ComponentModel.DataAnnotations;
 namespace VMart.Core.DTOs;
 
 // ---------- Auth ----------
+/// <summary>Step 1 of sign-in: user ID + password. Role is an optional portal filter (Admin | Lab | Outlab).</summary>
 public record LoginRequest(
-    [Required, MaxLength(128)] string UserCode,
+    [Required, MaxLength(100)] string UserCode,
     [Required, MaxLength(128)] string Password,
     [MaxLength(32)] string? Role = null
 );
 
+/// <summary>Returned by step 1. No tokens are issued until the OTP is verified.</summary>
+public record MfaChallengeResponse(
+    bool MfaRequired,
+    string MfaTicket,
+    string? OtpSentTo,
+    DateTime ExpiresAtUtc
+);
+
+/// <summary>Resend the OTP for an existing MFA ticket (login or password reset).</summary>
 public record OtpSendRequest(
-    [Required, MaxLength(128)] string UserCode,
+    [Required, MaxLength(128)] string MfaTicket
+);
+
+/// <summary>Step 2 of sign-in: MFA ticket from /login + the 6-digit OTP.</summary>
+public record OtpVerifyRequest(
+    [Required, MaxLength(128)] string MfaTicket,
+    [Required, MaxLength(12)] string Otp
+);
+
+/// <summary>Set the first password using a one-time invite token.</summary>
+public record PasswordSetupRequest(
+    [Required, MaxLength(128)] string Token,
+    [Required, MaxLength(128)] string NewPassword
+);
+
+/// <summary>Start a password reset. The response is identical whether or not the account exists.</summary>
+public record PasswordForgotRequest(
+    [Required, MaxLength(100)] string UserCode,
     [MaxLength(32)] string? Role = null
 );
 
-public record OtpVerifyRequest(
-    [Required, MaxLength(128)] string UserCode,
-    [Required, MaxLength(12)] string OtpCode,
-    [MaxLength(32)] string? Role = null
+public record PasswordForgotResponse(
+    string Message,
+    string ResetTicket,
+    DateTime ExpiresAtUtc
+);
+
+/// <summary>Finish a password reset with the reset ticket + OTP sent by SMS.</summary>
+public record PasswordResetRequest(
+    [Required, MaxLength(128)] string ResetTicket,
+    [Required, MaxLength(12)] string Otp,
+    [Required, MaxLength(128)] string NewPassword
+);
+
+/// <summary>Change password while signed in.</summary>
+public record PasswordChangeRequest(
+    [Required, MaxLength(128)] string CurrentPassword,
+    [Required, MaxLength(128)] string NewPassword
+);
+
+public record MessageResponse(string Message);
+
+/// <summary>Raw invite token is returned once and never stored.</summary>
+public record PasswordInviteResult(
+    string UserId,
+    string UserCode,
+    string Token,
+    DateTime ExpiresAtUtc
 );
 
 public record RefreshRequest([Required, MaxLength(256)] string RefreshToken);

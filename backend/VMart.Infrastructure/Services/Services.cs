@@ -8,8 +8,10 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using VMart.Core.DTOs;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using VMart.Core.Entities;
@@ -18,30 +20,213 @@ using VMart.Infrastructure.Data;
 
 namespace VMart.Infrastructure.Services;
 
+/// <summary>Helpers for random URL-safe tokens.</summary>
+public static class SecureTokens
+{
+    public static string NewUrlToken(int byteCount = 32)
+    {
+        var bytes = RandomNumberGenerator.GetBytes(byteCount);
+        return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    }
+}
+
+/// <summary>
+/// Single source of all signing/HMAC keys and the one validator for their strength (BA-19, BA-27).
+/// Jwt:Secret signs access tokens. OTP hashes, report links, MFA tickets and password-setup tokens each use
+/// their own key: Security:OtpHashKey, Security:ReportLinkKey, Security:MfaTicketKey. When one of these is not set,
+/// a subkey is derived from Jwt:Secret with HKDF-SHA256 and a purpose-specific label (no hard-coded key material).
+/// </summary>
+public sealed class SecurityKeyProvider : ISecretHasher
+{
+    public const int MinSecretBytes = 32;
+    private static readonly string[] PlaceholderMarkers = { "DEV_ONLY", "GENERATE_AT_LEAST", "YOUR_", "CHANGE_ME", "REPLACE_ME", "PLACEHOLDER" };
+    private static readonly byte[] HkdfSalt = Encoding.UTF8.GetBytes("vmart/key-derivation/v1");
+    private readonly Dictionary<SecretPurpose, byte[]> _keys;
+
+    /// <summary>Raw key used for JWT HMAC-SHA256 signing.</summary>
+    public byte[] JwtSigningKey { get; }
+    /// <summary>True when Development had no Jwt:Secret and a random per-process key is used (tokens die on restart).</summary>
+    public bool UsingEphemeralDevKey { get; }
+
+    public SecurityKeyProvider(IConfiguration config, IHostEnvironment env)
+    {
+        var errors = Validate(config, env);
+        if (errors.Count > 0)
+            throw new InvalidOperationException("Security configuration is invalid: " + string.Join(" ", errors));
+
+        var jwtSecret = config["Jwt:Secret"];
+        if (string.IsNullOrWhiteSpace(jwtSecret))
+        {
+            // Only reachable in Development (Validate requires the secret elsewhere).
+            JwtSigningKey = RandomNumberGenerator.GetBytes(64);
+            UsingEphemeralDevKey = true;
+        }
+        else
+        {
+            JwtSigningKey = Encoding.UTF8.GetBytes(jwtSecret);
+        }
+
+        var mfaKey = Resolve(config["Security:MfaTicketKey"], "vmart/mfa-ticket/v1");
+        _keys = new Dictionary<SecretPurpose, byte[]>
+        {
+            [SecretPurpose.OtpHash] = Resolve(config["Security:OtpHashKey"], "vmart/otp-hash/v1"),
+            [SecretPurpose.ReportLink] = Resolve(config["Security:ReportLinkKey"], "vmart/report-link/v1"),
+            [SecretPurpose.MfaTicket] = mfaKey,
+            [SecretPurpose.PasswordSetup] = HKDF.DeriveKey(HashAlgorithmName.SHA256, mfaKey, 32, HkdfSalt, Encoding.UTF8.GetBytes("vmart/password-setup/v1"))
+        };
+    }
+
+    private byte[] Resolve(string? configured, string label) =>
+        !string.IsNullOrWhiteSpace(configured)
+            ? Encoding.UTF8.GetBytes(configured)
+            : HKDF.DeriveKey(HashAlgorithmName.SHA256, JwtSigningKey, 32, HkdfSalt, Encoding.UTF8.GetBytes(label));
+
+    /// <summary>The one validator for secret presence and strength. Returns human-readable errors (never secret values).</summary>
+    public static List<string> Validate(IConfiguration config, IHostEnvironment env)
+    {
+        var errors = new List<string>();
+        var isDev = env.IsDevelopment();
+        var jwt = config["Jwt:Secret"];
+
+        if (string.IsNullOrWhiteSpace(jwt))
+        {
+            if (!isDev) errors.Add("Jwt:Secret is required outside Development.");
+        }
+        else if (Encoding.UTF8.GetByteCount(jwt) < MinSecretBytes)
+        {
+            errors.Add($"Jwt:Secret must be at least {MinSecretBytes} bytes.");
+        }
+        else if (!isDev && IsPlaceholder(jwt))
+        {
+            errors.Add("Jwt:Secret is a placeholder; generate a strong random secret.");
+        }
+
+        foreach (var name in new[] { "Security:OtpHashKey", "Security:ReportLinkKey", "Security:MfaTicketKey" })
+        {
+            var v = config[name];
+            if (string.IsNullOrWhiteSpace(v)) continue;
+            if (Encoding.UTF8.GetByteCount(v) < MinSecretBytes)
+                errors.Add($"{name} must be at least {MinSecretBytes} bytes when set.");
+            else if (!isDev && IsPlaceholder(v))
+                errors.Add($"{name} is a placeholder; generate a strong random secret.");
+            else if (!string.IsNullOrEmpty(jwt) && string.Equals(v, jwt, StringComparison.Ordinal))
+                errors.Add($"{name} must differ from Jwt:Secret.");
+        }
+        return errors;
+    }
+
+    private static bool IsPlaceholder(string value) =>
+        PlaceholderMarkers.Any(m => value.Contains(m, StringComparison.OrdinalIgnoreCase));
+
+    public string ComputeHmacHex(SecretPurpose purpose, string data)
+    {
+        using var hmac = new HMACSHA256(_keys[purpose]);
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(data)));
+    }
+
+    public bool FixedTimeEqualsHex(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes((a ?? string.Empty).ToUpperInvariant()),
+            Encoding.ASCII.GetBytes((b ?? string.Empty).ToUpperInvariant()));
+}
+
+/// <summary>Password rules (BA-02, BA-26): 12+ characters, at most 72 UTF-8 bytes (bcrypt limit), not the user ID, not a common password.</summary>
+public static class PasswordPolicy
+{
+    public const int MinLength = 12;
+    public const int MaxBytes = 72;
+    public const int BcryptWorkFactor = 12;
+
+    private static readonly HashSet<string> CommonPasswords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "password1234", "password12345", "password123456", "password@123", "password@1234", "passw0rd1234",
+        "p@ssw0rd1234", "p@ssword1234", "123456789012", "1234567890123", "12345678901234", "123123123123",
+        "111111111111", "000000000000", "qwertyuiop12", "qwerty123456", "qwerty@12345", "1q2w3e4r5t6y",
+        "iloveyou1234", "admin1234567", "admin@123456", "administrator", "administrator1", "welcome12345",
+        "welcome@1234", "letmein12345", "changeme1234", "abcdefghijkl", "abc123456789", "abcd12345678",
+        "football1234", "baseball1234", "sunshine1234", "princess1234", "monkey123456", "dragon123456",
+        "master123456", "india1234567", "india@123456", "vmart1234567", "vmart@123456", "avmlabs12345",
+        "avmlabs@1234", "avmlabs@12345", "hyderabad123", "telangana123"
+    };
+
+    /// <summary>Returns null when the password is acceptable, otherwise a user-facing reason.</summary>
+    public static string? Validate(string? password, string? userCode)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length < MinLength)
+            return $"Password must be at least {MinLength} characters.";
+        if (Encoding.UTF8.GetByteCount(password) > MaxBytes)
+            return $"Password must be at most {MaxBytes} bytes.";
+        if (!string.IsNullOrWhiteSpace(userCode) &&
+            string.Equals(password.Trim(), userCode.Trim(), StringComparison.OrdinalIgnoreCase))
+            return "Password must not be the same as your user ID.";
+        if (CommonPasswords.Contains(password) || password.Distinct().Count() < 4)
+            return "This password is too common. Choose a less predictable password.";
+        return null;
+    }
+
+    public static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, BcryptWorkFactor);
+}
+
+/// <summary>Creates one-time password-setup invites (Admin endpoints and the bootstrap command use this).</summary>
+public class PasswordSetupService : IPasswordSetupService
+{
+    private readonly VMartDbContext _db;
+    private readonly ISecretHasher _hasher;
+    private readonly int _ttlHours;
+
+    public PasswordSetupService(VMartDbContext db, ISecretHasher hasher, IConfiguration config)
+    {
+        _db = db;
+        _hasher = hasher;
+        _ttlHours = int.TryParse(config["Auth:InviteTokenHours"], out var h) ? Math.Clamp(h, 1, 168) : 72;
+    }
+
+    public static string HashInviteToken(ISecretHasher hasher, string rawToken) =>
+        hasher.ComputeHmacHex(SecretPurpose.PasswordSetup, $"setup:{rawToken}");
+
+    public async Task<PasswordInviteResult> CreateInviteAsync(string userId, string? createdByUserId = null)
+    {
+        var user = await _db.Users.FindAsync(userId)
+                   ?? throw new InvalidOperationException("User not found.");
+        var now = DateTime.UtcNow;
+        var open = await _db.PasswordSetupTokens.Where(t => t.UserId == userId && t.UsedAtUtc == null).ToListAsync();
+        foreach (var t in open) t.UsedAtUtc = now;
+
+        var raw = SecureTokens.NewUrlToken(32);
+        var expires = now.AddHours(_ttlHours);
+        _db.PasswordSetupTokens.Add(new PasswordSetupToken
+        {
+            UserId = user.Id,
+            TokenHash = HashInviteToken(_hasher, raw),
+            CreatedByUserId = createdByUserId,
+            ExpiresAtUtc = expires
+        });
+        await _db.SaveChangesAsync();
+        return new PasswordInviteResult(user.Id, user.UserCode, raw, expires);
+    }
+}
+
 public class JwtTokenService : ITokenService
 {
-    private readonly string _secret;
+    /// <summary>Claim carrying <see cref="AppUser.TokenVersion"/>; checked on every request.</summary>
+    public const string TokenVersionClaim = "tv";
+    private readonly SecurityKeyProvider _keys;
     private readonly string _issuer;
     private readonly string _audience;
     private readonly int _accessMinutes;
 
-    public JwtTokenService(IConfiguration config)
+    public JwtTokenService(IConfiguration config, SecurityKeyProvider keys)
     {
-        var configuredSecret = config["Jwt:Secret"];
-        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
-        if (string.IsNullOrWhiteSpace(configuredSecret) && !string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Jwt:Secret must be configured in non-Development environments.");
-        _secret = !string.IsNullOrWhiteSpace(configuredSecret)
-            ? configuredSecret
-            : "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
+        _keys = keys;
         _issuer = config["Jwt:Issuer"] ?? "VMart.Api";
         _audience = config["Jwt:Audience"] ?? "VMart.Client";
-        _accessMinutes = int.TryParse(config["Jwt:AccessTokenMinutes"], out var m) ? m : 60;
+        // BA-18: short-lived access tokens (default 15 min, allowed 5-60).
+        _accessMinutes = int.TryParse(config["Jwt:AccessTokenMinutes"], out var m) ? Math.Clamp(m, 5, 60) : 15;
     }
 
     public (string Token, DateTime ExpiresAtUtc) CreateAccessToken(AppUser user)
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_secret));
+        var key = new SymmetricSecurityKey(_keys.JwtSigningKey);
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var expires = DateTime.UtcNow.AddMinutes(_accessMinutes);
 
@@ -51,7 +236,9 @@ public class JwtTokenService : ITokenService
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Role, user.Role),
             new("user_code", user.UserCode),
-            new("display_name", user.DisplayName)
+            new("display_name", user.DisplayName),
+            new(TokenVersionClaim, user.TokenVersion.ToString(CultureInfo.InvariantCulture)),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
         };
         if (!string.IsNullOrEmpty(user.LabId)) claims.Add(new Claim("lab_id", user.LabId));
         if (!string.IsNullOrEmpty(user.OutlabId)) claims.Add(new Claim("outlab_id", user.OutlabId));
@@ -86,7 +273,7 @@ public class JwtTokenService : ITokenService
         var parts = token.Split('.');
         if (parts.Length != 2) return (false, "", "", "");
         var expected = Sign(parts[0]);
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(parts[1])))
+        if (!_keys.FixedTimeEqualsHex(expected, parts[1]))
             return (false, "", "", "");
 
         try
@@ -103,11 +290,7 @@ public class JwtTokenService : ITokenService
         catch { return (false, "", "", ""); }
     }
 
-    private string Sign(string data)
-    {
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_secret));
-        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(data)));
-    }
+    private string Sign(string data) => _keys.ComputeHmacHex(SecretPurpose.ReportLink, $"report:{data}");
 }
 
 public class LocalPrivateFileStorageService : IFileStorageService
@@ -166,12 +349,10 @@ public class LocalPrivateFileStorageService : IFileStorageService
 public class PaymentGatewayService : IPaymentGatewayService
 {
     private readonly string _webhookSecret;
-    private readonly bool _isDev;
 
-    public PaymentGatewayService(IConfiguration config, IHostEnvironment env)
+    public PaymentGatewayService(IConfiguration config)
     {
         _webhookSecret = config["PaymentGateway:WebhookSecret"] ?? string.Empty;
-        _isDev = env.IsDevelopment();
     }
 
     public Task<string> CreateGatewayOrderAsync(decimal amountInr, string receiptId)
@@ -183,8 +364,8 @@ public class PaymentGatewayService : IPaymentGatewayService
 
     public bool VerifyWebhookSignature(string gatewayOrderId, string gatewayPaymentId, string status, decimal? amount, string? signature)
     {
-        if (string.IsNullOrWhiteSpace(_webhookSecret))
-            return _isDev; // Require secret in Production!
+        // BA-10: never accept unsigned webhooks, in any environment. Development must configure its own dev secret.
+        if (string.IsNullOrWhiteSpace(_webhookSecret)) return false;
         if (string.IsNullOrWhiteSpace(signature)) return false;
 
         var amtPart = amount.HasValue ? amount.Value.ToString("0.00", CultureInfo.InvariantCulture) : "";
@@ -212,17 +393,29 @@ public class TwoFactorOtpSender : IOtpSender
         _logger = logger;
     }
 
-    public async Task SendOtpAsync(string userCode, string? phoneOrEmail, string otpCode)
+    /// <summary>Returns the configured SMS API key (Sms:ApiKey or legacy SMS_API_KEY), or null.</summary>
+    public static string? GetApiKey(IConfiguration config)
     {
-        var apiKey = _config["Sms:ApiKey"] ?? _config["SMS_API_KEY"];
+        var key = config["Sms:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key)) key = config["SMS_API_KEY"];
+        return string.IsNullOrWhiteSpace(key) ? null : key;
+    }
+
+    public async Task<bool> SendOtpAsync(string userCode, string? phoneOrEmail, string otpCode)
+    {
+        var apiKey = GetApiKey(_config);
         var template = _config["Sms:OtpTemplate"] ?? _config["SMS_OTP_TEMPLATE"];
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             if (!_env.IsDevelopment())
-                throw new InvalidOperationException("SMS_API_KEY is required in non-Development environments.");
-            _logger.LogInformation("SMS_API_KEY not set — dev OTP generated for {UserCode} ({Target}): {OtpCode}", userCode, phoneOrEmail ?? "none", otpCode);
-            return;
+            {
+                _logger.LogError("SMS API key is not configured; OTP for {UserCode} was not sent.", userCode);
+                return false;
+            }
+            // BA-17: Development only, Debug level only. Never enabled outside Development.
+            _logger.LogDebug("SMS API key not set; dev OTP for {UserCode}: {OtpCode}", userCode, otpCode);
+            return true;
         }
 
         // Extract digits for Indian mobile number (supports 10-digit or 91XXXXXXXXXX)
@@ -230,7 +423,7 @@ public class TwoFactorOtpSender : IOtpSender
         if (digits.Length < 10)
         {
             _logger.LogWarning("No valid mobile number for {UserCode}; OTP not sent via SMS.", userCode);
-            return;
+            return false;
         }
         var mobile = digits.Length == 10 ? $"91{digits}" : digits;
 
@@ -244,15 +437,16 @@ public class TwoFactorOtpSender : IOtpSender
             if (res.IsSuccessStatusCode)
             {
                 _logger.LogInformation("SMS OTP sent via 2Factor.in for {UserCode}", userCode);
+                return true;
             }
-            else
-            {
-                _logger.LogError("2Factor.in OTP failed with HTTP {StatusCode} for {UserCode}", (int)res.StatusCode, userCode);
-            }
+            _logger.LogError("2Factor.in OTP failed with HTTP {StatusCode} for {UserCode}", (int)res.StatusCode, userCode);
+            return false;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "2Factor.in OTP request error for {UserCode}", userCode);
+            // Do not log the exception object: HttpRequestException messages can include the request URL (API key + OTP).
+            _logger.LogError("2Factor.in OTP request error ({ErrorType}) for {UserCode}", ex.GetType().Name, userCode);
+            return false;
         }
     }
 }

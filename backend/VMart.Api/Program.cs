@@ -1,6 +1,7 @@
 using System;
+using System.Globalization;
+using System.Net;
 using System.Security.Claims;
-using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,25 +15,67 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using VMart.Api;
+using VMart.Api.Controllers;
 using VMart.Core.Interfaces;
 using VMart.Infrastructure.Data;
 using VMart.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+var isDev = builder.Environment.IsDevelopment();
+var config = builder.Configuration;
+
+// ---------------- Startup guards (fail closed outside Development) ----------------
+var startupErrors = SecurityKeyProvider.Validate(config, builder.Environment);
+if (!isDev)
+{
+    // BA-08: the account selector lists every lab/outlab login ID; never allowed outside Development.
+    if (string.Equals(config["AUTH_ENABLE_ACCOUNT_SELECTOR"], "true", StringComparison.OrdinalIgnoreCase))
+        startupErrors.Add("AUTH_ENABLE_ACCOUNT_SELECTOR=true is not allowed outside Development.");
+    // BA-10 / C11: unsigned payment webhooks are never accepted, so the secret must exist.
+    if (string.IsNullOrWhiteSpace(config["PaymentGateway:WebhookSecret"]))
+        startupErrors.Add("PaymentGateway:WebhookSecret is required outside Development.");
+    // Login needs SMS OTP.
+    if (TwoFactorOtpSender.GetApiKey(config) == null)
+        startupErrors.Add("Sms:ApiKey (or SMS_API_KEY) is required outside Development.");
+    // BA-28: host header allow-list.
+    var allowedHosts = config["AllowedHosts"];
+    if (string.IsNullOrWhiteSpace(allowedHosts) || allowedHosts.Split(';').Any(h => h.Trim() == "*"))
+        startupErrors.Add("AllowedHosts must list the API host names (semicolon-separated, no '*') outside Development.");
+}
+if (startupErrors.Count > 0)
+    throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", startupErrors));
 
 // Database (PostgreSQL) — fail closed in non-Development if missing
-var connStr = builder.Configuration.GetConnectionString("DefaultConnection");
+var connStr = config.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connStr))
 {
-    if (!builder.Environment.IsDevelopment())
+    if (!isDev)
         throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required in Production.");
     connStr = "Host=localhost;Port=5432;Database=vmart_dev;Username=postgres;Password=postgres";
 }
 builder.Services.AddDbContext<VMartDbContext>(opts => opts.UseNpgsql(connStr));
 
-// Rate limiting on auth/OTP endpoints (prevents brute force & SMS pumping)
-// IMPORTANT: Always exempt CORS preflight (OPTIONS) and health checks so browsers
-// never receive 429 without Access-Control-Allow-Origin headers.
+// ---------------- Rate limiting (BA-03, BA-21) ----------------
+// Named policies are partitioned by user id when authenticated, else by client IP.
+// CORS preflight (OPTIONS) and health checks are always exempt so browsers never get a 429 without CORS headers.
+static string UserOrIpKey(HttpContext ctx)
+{
+    var uid = ctx.User?.FindFirstValue(ClaimTypes.NameIdentifier);
+    return !string.IsNullOrEmpty(uid) ? "u:" + uid : "ip:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+}
+static RateLimitPartition<string> FixedPerUserOrIp(HttpContext ctx, int permitPerMinute)
+{
+    if (HttpMethods.IsOptions(ctx.Request.Method))
+        return RateLimitPartition.GetNoLimiter("preflight");
+    return RateLimitPartition.GetFixedWindowLimiter(UserOrIpKey(ctx), _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = permitPerMinute,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0
+    });
+}
+
 builder.Services.AddRateLimiter(opts =>
 {
     opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -60,51 +103,32 @@ builder.Services.AddRateLimiter(opts =>
                 QueueLimit = 0
             });
     });
-    opts.AddPolicy("auth", httpContext =>
-    {
-        if (HttpMethods.IsOptions(httpContext.Request.Method))
-            return RateLimitPartition.GetNoLimiter("preflight");
-        return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 20,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            });
-    });
-    opts.AddPolicy("accounts", httpContext =>
-    {
-        if (HttpMethods.IsOptions(httpContext.Request.Method))
-            return RateLimitPartition.GetNoLimiter("preflight");
-        return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 120,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            });
-    });
+    // login / otp / password endpoints; AuthController adds a second limiter keyed by the submitted user code.
+    opts.AddPolicy(RateLimitPolicies.Auth, ctx => FixedPerUserOrIp(ctx, 20));
+    opts.AddPolicy(RateLimitPolicies.Accounts, ctx => FixedPerUserOrIp(ctx, 120));
+    opts.AddPolicy(RateLimitPolicies.Payments, ctx => FixedPerUserOrIp(ctx, 10));
+    opts.AddPolicy(RateLimitPolicies.Uploads, ctx => FixedPerUserOrIp(ctx, 20));
+    opts.AddPolicy(RateLimitPolicies.Exports, ctx => FixedPerUserOrIp(ctx, 5));
+    opts.AddPolicy(RateLimitPolicies.Webhook, ctx => FixedPerUserOrIp(ctx, 120));
 });
 
-// Services
+// ---------------- Services ----------------
+// One validated source for every signing/HMAC key (BA-19, BA-27). Constructing it here fails startup on weak secrets.
+var securityKeys = new SecurityKeyProvider(config, builder.Environment);
+builder.Services.AddSingleton(securityKeys);
+builder.Services.AddSingleton<ISecretHasher>(securityKeys);
+builder.Services.AddSingleton<AuthUserCodeRateLimiter>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
+builder.Services.AddScoped<IPasswordSetupService, PasswordSetupService>();
 builder.Services.AddSingleton<IFileStorageService, LocalPrivateFileStorageService>();
 builder.Services.AddScoped<IPaymentGatewayService, PaymentGatewayService>();
-builder.Services.AddHttpClient<IOtpSender, TwoFactorOtpSender>();
+// BA-17: the 2Factor URL contains the API key and OTP, so never log this client's requests.
+builder.Services.AddHttpClient<IOtpSender, TwoFactorOtpSender>().RemoveAllLoggers();
 builder.Services.AddScoped<IClientMasterSync, ClientMasterSyncService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddSingleton<IInvoicePdfService, SimpleInvoicePdfService>();
 
-// JWT Authentication
-var jwtSecret = builder.Configuration["Jwt:Secret"] ?? string.Empty;
-if (!builder.Environment.IsDevelopment() &&
-    (jwtSecret.Length < 32 || jwtSecret.StartsWith("DEV_ONLY") || jwtSecret.Contains("GENERATE_AT_LEAST")))
-    throw new InvalidOperationException("Jwt:Secret must be a strong random secret (>= 32 chars) in Production.");
-if (string.IsNullOrEmpty(jwtSecret))
-    jwtSecret = "DEV_ONLY_REPLACE_IN_PRODUCTION_VMART_SECRET_KEY_32CHARS!";
-
+// ---------------- JWT Authentication ----------------
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opts =>
     {
@@ -115,9 +139,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
             ClockSkew = TimeSpan.FromSeconds(30),
-            ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "VMart.Api",
-            ValidAudience = builder.Configuration["Jwt:Audience"] ?? "VMart.Client",
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
+            ValidIssuer = config["Jwt:Issuer"] ?? "VMart.Api",
+            ValidAudience = config["Jwt:Audience"] ?? "VMart.Client",
+            IssuerSigningKey = new SymmetricSecurityKey(securityKeys.JwtSigningKey)
         };
         opts.Events = new JwtBearerEvents
         {
@@ -136,15 +160,34 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     ctx.Fail("User account is deactivated.");
                     return;
                 }
-                if (user.Role == VMart.Core.Entities.UserRoles.Lab && !string.IsNullOrEmpty(user.LabId))
+                // BA-18: logout / password change bump TokenVersion, which invalidates earlier access tokens.
+                var tv = ctx.Principal?.FindFirstValue(JwtTokenService.TokenVersionClaim);
+                if (!int.TryParse(tv, NumberStyles.None, CultureInfo.InvariantCulture, out var version) || version != user.TokenVersion)
                 {
-                    var active = await db.Labs.AsNoTracking().AnyAsync(l => l.Id == user.LabId && l.IsActive);
+                    ctx.Fail("Token has been revoked.");
+                    return;
+                }
+                if (user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow)
+                {
+                    ctx.Fail("User account is locked.");
+                    return;
+                }
+                // BA-24: a Lab/Outlab user must be linked to an active lab/outlab.
+                if (user.Role == VMart.Core.Entities.UserRoles.Lab)
+                {
+                    var active = !string.IsNullOrEmpty(user.LabId) &&
+                                 await db.Labs.AsNoTracking().AnyAsync(l => l.Id == user.LabId && l.IsActive);
                     if (!active) ctx.Fail("Linked lab is deactivated.");
                 }
-                else if (user.Role == VMart.Core.Entities.UserRoles.Outlab && !string.IsNullOrEmpty(user.OutlabId))
+                else if (user.Role == VMart.Core.Entities.UserRoles.Outlab)
                 {
-                    var active = await db.Outlabs.AsNoTracking().AnyAsync(o => o.Id == user.OutlabId && o.IsActive);
+                    var active = !string.IsNullOrEmpty(user.OutlabId) &&
+                                 await db.Outlabs.AsNoTracking().AnyAsync(o => o.Id == user.OutlabId && o.IsActive);
                     if (!active) ctx.Fail("Linked outlab is deactivated.");
+                }
+                else if (user.Role != VMart.Core.Entities.UserRoles.Admin)
+                {
+                    ctx.Fail("Unknown role.");
                 }
             }
         };
@@ -154,14 +197,34 @@ builder.Services.AddAuthorization();
 builder.Services.AddHealthChecks();
 builder.Services.AddControllers();
 
-// CORS (restricted to configured frontend origins; trim trailing slashes; cache preflight 1h)
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+// BA-23: HSTS for one year including subdomains (applied outside Development).
+builder.Services.AddHsts(o =>
+{
+    o.MaxAge = TimeSpan.FromDays(365);
+    o.IncludeSubDomains = true;
+});
+
+// ---------------- CORS (BA-22) ----------------
+var allowedOrigins = config.GetSection("Cors:AllowedOrigins").Get<string[]>()?
     .Where(o => !string.IsNullOrWhiteSpace(o))
     .Select(o => o.Trim().TrimEnd('/'))
     .Distinct(StringComparer.OrdinalIgnoreCase)
     .ToArray();
-if (!builder.Environment.IsDevelopment() && (allowedOrigins == null || allowedOrigins.Length == 0 || allowedOrigins.Any(o => o.Contains("localhost", StringComparison.OrdinalIgnoreCase))))
-    throw new InvalidOperationException("Cors:AllowedOrigins must be set to your live frontend domain in Production without localhost.");
+if (!isDev)
+{
+    if (allowedOrigins == null || allowedOrigins.Length == 0)
+        throw new InvalidOperationException("Cors:AllowedOrigins must be set to the live frontend origin(s) outside Development.");
+    foreach (var origin in allowedOrigins)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Cors:AllowedOrigins must use https:// origins outside Development.");
+        var host = uri.IdnHost.Trim('[', ']');
+        if (uri.IsLoopback || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
+            (IPAddress.TryParse(host, out var ip) && (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))))
+            throw new InvalidOperationException("Cors:AllowedOrigins must not contain localhost or loopback addresses outside Development.");
+    }
+}
 allowedOrigins ??= new[] { "http://localhost:3000" };
 builder.Services.AddCors(opts =>
 {
@@ -173,6 +236,12 @@ builder.Services.AddCors(opts =>
          .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 
+// Cross-Origin-Resource-Policy value (BA-23). "same-site" by default; set "cross-origin" only if the frontend is on another site and embeds API resources.
+var corp = config["Security:CrossOriginResourcePolicy"];
+if (string.IsNullOrWhiteSpace(corp)) corp = "same-site";
+if (corp is not ("same-origin" or "same-site" or "cross-origin"))
+    throw new InvalidOperationException("Security:CrossOriginResourcePolicy must be same-origin, same-site or cross-origin.");
+
 // Swagger / OpenAPI with Bearer JWT
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -181,7 +250,7 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "VMart API",
         Version = "v1",
-        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab) with dynamic GST from database settings/items, private report links, and audit logging."
+        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab). Sign-in: POST /api/auth/login (user ID + password) then POST /api/auth/otp/verify (MFA ticket + SMS OTP)."
     });
     var xmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "VMart.Api.xml");
     if (System.IO.File.Exists(xmlPath)) c.IncludeXmlComments(xmlPath);
@@ -192,7 +261,7 @@ builder.Services.AddSwaggerGen(c =>
         Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Enter your JWT access token from /api/auth/login"
+        Description = "Enter the access token from /api/auth/otp/verify"
     });
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
@@ -205,13 +274,42 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+if (securityKeys.UsingEphemeralDevKey)
+    app.Logger.LogWarning("Jwt:Secret not set in Development; using a random per-process signing key (tokens end on restart).");
+
+// BA-30: one-time Admin bootstrap. Runs and exits without starting the web server.
+if (BootstrapAdminCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await BootstrapAdminCommand.RunAsync(app.Services, args);
+    return;
+}
+
+// ---------------- Forwarded headers (BA-04) ----------------
+// Only one proxy hop is honoured. If ForwardedHeaders:KnownNetworks (CIDR list) is set, only those proxies are trusted.
+// Otherwise, outside Development, the single immediate hop (Render's proxy) is trusted; with ForwardLimit = 1 only the
+// right-most X-Forwarded-For entry (added by that proxy) is used, so client-supplied values are ignored.
 var fwdOpts = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 2
+    ForwardLimit = 1
 };
-// Behind managed cloud TLS proxies (e.g., Render), trust the single immediate proxy hop
-if (!app.Environment.IsDevelopment())
+var knownNetworks = config.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>()?
+    .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToArray() ?? Array.Empty<string>();
+if (knownNetworks.Length > 0)
+{
+    fwdOpts.KnownNetworks.Clear();
+    fwdOpts.KnownProxies.Clear();
+    foreach (var cidr in knownNetworks)
+    {
+        var parts = cidr.Split('/');
+        if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var prefix) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var len) ||
+            len < 0 || len > (prefix.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 128 : 32))
+            throw new InvalidOperationException($"ForwardedHeaders:KnownNetworks entry '{cidr}' is not a valid CIDR.");
+        fwdOpts.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(prefix, len));
+    }
+}
+else if (!app.Environment.IsDevelopment())
 {
     fwdOpts.KnownNetworks.Clear();
     fwdOpts.KnownProxies.Clear();
@@ -239,6 +337,8 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["X-Frame-Options"] = "DENY";
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    ctx.Response.Headers["Permissions-Policy"] = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+    ctx.Response.Headers["Cross-Origin-Resource-Policy"] = corp;
     if (!ctx.Request.Path.StartsWithSegments("/swagger"))
         ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
     if (ctx.Request.Path.StartsWithSegments("/api"))
@@ -277,11 +377,12 @@ else
     app.UseHsts();
 }
 
-if (app.Environment.IsDevelopment() || !string.IsNullOrEmpty(builder.Configuration["ASPNETCORE_HTTPS_PORT"]))
+if (app.Environment.IsDevelopment() || !string.IsNullOrEmpty(config["ASPNETCORE_HTTPS_PORT"]))
     app.UseHttpsRedirection();
 app.UseCors("VMartFrontend");
-app.UseRateLimiter();
+// Authentication runs before the rate limiter so named policies can partition by user id.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Live API request & status logging for Render Logs (never logs bodies, tokens, OTPs, or PII)

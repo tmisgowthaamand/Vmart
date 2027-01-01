@@ -17,7 +17,7 @@ namespace VMart.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "6.0.35")
+                .HasAnnotation("ProductVersion", "8.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -54,14 +54,26 @@ namespace VMart.Infrastructure.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("text");
 
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
                     b.Property<string>("LabId")
                         .HasColumnType("text");
 
+                    b.Property<int>("LockoutCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LockoutEndUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("OutlabId")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("PasswordChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -75,6 +87,9 @@ namespace VMart.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("TokenVersion")
+                        .HasColumnType("integer");
+
                     b.Property<string>("UserCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -85,7 +100,10 @@ namespace VMart.Infrastructure.Migrations
                     b.HasIndex("UserCode")
                         .IsUnique();
 
-                    b.ToTable("users", (string)null);
+                    b.ToTable("users", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_users_UserCode_normalized", "\"UserCode\" = upper(btrim(\"UserCode\"))");
+                        });
                 });
 
             modelBuilder.Entity("VMart.Core.Entities.AuditLog", b =>
@@ -498,6 +516,47 @@ namespace VMart.Infrastructure.Migrations
                     b.ToTable("material_photos", (string)null);
                 });
 
+            modelBuilder.Entity("VMart.Core.Entities.MfaTicket", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("TicketHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TicketHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("mfa_tickets", (string)null);
+                });
+
             modelBuilder.Entity("VMart.Core.Entities.OtpCode", b =>
                 {
                     b.Property<string>("Id")
@@ -516,6 +575,14 @@ namespace VMart.Infrastructure.Migrations
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("TicketId")
+                        .HasColumnType("text");
+
                     b.Property<bool>("Used")
                         .HasColumnType("boolean");
 
@@ -525,7 +592,11 @@ namespace VMart.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TicketId");
+
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "CreatedAtUtc");
 
                     b.ToTable("otp_codes", (string)null);
                 });
@@ -564,6 +635,42 @@ namespace VMart.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("outlabs", (string)null);
+                });
+
+            modelBuilder.Entity("VMart.Core.Entities.PasswordSetupToken", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("password_setup_tokens", (string)null);
                 });
 
             modelBuilder.Entity("VMart.Core.Entities.Payment", b =>

@@ -6,9 +6,11 @@ services:
     environment:
       POSTGRES_DB: vmart_dev
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Required; no default (BA-25). Set POSTGRES_PASSWORD in your shell or a local, untracked .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     ports:
-      - "5432:5432"
+      # Loopback only (BA-25)
+      - "127.0.0.1:5432:5432"
     volumes:
       - vmart_pgdata:/var/lib/postgresql/data
     healthcheck:

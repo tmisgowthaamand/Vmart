@@ -1,0 +1,16 @@
+# Keep secrets, patient uploads and build output out of the Docker build context (BA-13)
+.env
+.env.*
+**/.env
+**/.env.*
+private_storage/
+**/private_storage/
+**/bin/
+**/obj/
+.git
+.gitignore
+**/*.md
+docker-compose.yml
+**/*.user
+**/appsettings.Local.json
+**/secrets.json

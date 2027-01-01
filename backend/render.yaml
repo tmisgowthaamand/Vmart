@@ -16,6 +16,18 @@ services:
         value: VMart.Api
       - key: Jwt__Audience
         value: VMart.Client
+      - key: Jwt__AccessTokenMinutes
+        value: "15"
+      # Separate per-purpose keys (BA-19)
+      - key: Security__OtpHashKey
+        generateValue: true
+      - key: Security__ReportLinkKey
+        generateValue: true
+      - key: Security__MfaTicketKey
+        generateValue: true
+      # Semicolon-separated API host names, no '*' (BA-28). Must include the *.onrender.com host.
+      - key: AllowedHosts
+        sync: false
       - key: Cors__AllowedOrigins__0
         sync: false
       - key: SMS_API_KEY
