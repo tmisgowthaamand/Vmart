@@ -128,7 +128,9 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       defaultTestSacCode?: string;
     }>("/settings")
       .then((s) => {
-        if (s.logoUrl) setLogoUrl(s.logoUrl);
+        if (s.logoUrl && !/vsoft[-_]logo\.png/i.test(s.logoUrl)) {
+          setLogoUrl(s.logoUrl);
+        }
         if (typeof s.defaultTestGstRate === "number") setDefaultTestGstRate(s.defaultTestGstRate);
         if (s.defaultTestSacCode) setDefaultTestSacCode(s.defaultTestSacCode);
       })

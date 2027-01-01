@@ -2,9 +2,9 @@
 
 :root {
   /* AVMLabs Navy & Gold Theme Palette (Geist Typography) */
-  --main: #352999;         /* Primary navy (active buttons & links) */
-  --main-brand: #352999;   /* Primary navy */
-  --main-dark: #2B217D;
+  --main: #1E3A6D;         /* Primary navy (active buttons & links) */
+  --main-brand: #1E3A6D;   /* Primary navy */
+  --main-dark: #162C54;
   --lavender: #f1f2f6;     /* Subtle neutral pill surface */
   --lavender-soft: #f1f2f6;
   --sun: #ba8835;          /* Signature AVMLabs gold */
@@ -14,11 +14,11 @@
   --surface: #ffffff;
   --canvas: #fafaf8;
   --ink: #0c1b42;          /* Navy heading ink */
-  --soft: #5f6678;         /* Muted text */
+  --soft: #3f4859;         /* Muted text (crisp readable contrast) */
   --line: #e5e7ec;         /* Crisp neutral border */
   --line-strong: #d0d5dd;
   --tint: #f1f2f6;
-  --link: #352999;
+  --link: #1E3A6D;
   --bad: #b3202c;
 
   /* Bundled Geist font across the portal */
@@ -49,12 +49,12 @@ body {
   overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 14.5px;
+  font-family: var(--font-geist), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+  text-rendering: geometricPrecision;
 }
 
 h1 {

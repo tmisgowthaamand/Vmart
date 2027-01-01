@@ -156,7 +156,7 @@ export function LabPortal() {
             <button
               type="button"
               onClick={() => setActiveTab("cart")}
-              className="min-h-[44px] whitespace-nowrap rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+              className="min-h-[44px] whitespace-nowrap rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
             >
               Material cart ({Object.keys(cart).length})
             </button>
@@ -282,7 +282,7 @@ export function LabPortal() {
                       <button
                         type="button"
                         onClick={() => updateCart(m.id, 1)}
-                        className="vmart-btn-tap min-h-[44px] w-full rounded-lg bg-[#352999] px-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer sm:px-3 sm:text-sm"
+                        className="vmart-btn-tap min-h-[44px] w-full rounded-lg bg-[#1E3A6D] px-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer sm:px-3 sm:text-sm"
                       >
                         Add to cart
                       </button>
@@ -410,7 +410,7 @@ export function LabPortal() {
                               }}
                               className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
                                 active
-                                  ? "bg-[#352999] font-semibold text-white"
+                                  ? "bg-[#1E3A6D] font-semibold text-white"
                                   : "text-[var(--soft)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"
                               }`}
                             >
@@ -627,7 +627,7 @@ export function LabPortal() {
               <button
                 type="button"
                 onClick={() => setActiveTab("shop")}
-                className="min-h-[44px] rounded-lg bg-[#352999] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+                className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
               >
                 Browse materials
               </button>
@@ -795,7 +795,7 @@ export function LabPortal() {
 
                   <button
                     type="submit"
-                    className="min-h-[44px] w-full rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+                    className="min-h-[44px] w-full rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
                   >
                     Place material order
                   </button>
@@ -846,8 +846,8 @@ export function LabPortal() {
               <button
                 type="button"
                 onClick={() => setActiveTab("shop")}
-                style={{ minHeight: 42, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
-                className="w-full shadow-xs transition hover:bg-[#2B217D] sm:w-auto cursor-pointer"
+                style={{ minHeight: 42, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+                className="w-full shadow-xs transition hover:bg-[#162C54] sm:w-auto cursor-pointer"
               >
                 Order materials
               </button>
@@ -868,7 +868,7 @@ export function LabPortal() {
                     placeholder="Order or material"
                     aria-label="Search orders or materials"
                     style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
-                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                   />
                 </div>
                 <select
@@ -876,7 +876,7 @@ export function LabPortal() {
                   onChange={(e) => setMoSt(e.target.value)}
                   aria-label="Filter by order status"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All statuses</option>
                   {ORDER_STATUSES.map((s, idx) => (
@@ -901,11 +901,11 @@ export function LabPortal() {
                         padding: "0 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        backgroundColor: active ? "#1E3A6D" : "#FFFFFF",
                         color: active ? "#FFFFFF" : "#0C1B42",
-                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                        border: active ? "1px solid #1E3A6D" : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -919,7 +919,7 @@ export function LabPortal() {
                       setMoQ("");
                       setMoSt("");
                     }}
-                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    style={{ height: 36, color: "#1E3A6D", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
                     className="ml-auto rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
                     Clear filters
@@ -1017,7 +1017,7 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => setViewOrder(o)}
-                          style={{ height: 36, borderRadius: 8, border: "1px solid #352999", color: "#352999", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+                          style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
                           className="bg-white hover:bg-[#EEF2FA] cursor-pointer"
                         >
                           View order
@@ -1026,8 +1026,8 @@ export function LabPortal() {
                           <button
                             type="button"
                             onClick={() => setPayModalIds([o.id])}
-                            style={{ height: 36, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                            className="hover:bg-[#2B217D] cursor-pointer"
+                            style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
+                            className="hover:bg-[#162C54] cursor-pointer"
                           >
                             Pay now
                           </button>
@@ -1036,7 +1036,7 @@ export function LabPortal() {
                           type="button"
                           onClick={() => downloadGstInvoicePdf(o, currentLab)}
                           style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                          className="bg-white hover:border-[#352999] cursor-pointer"
+                          className="bg-white hover:border-[#1E3A6D] cursor-pointer"
                         >
                           Invoice
                         </button>
@@ -1053,7 +1053,7 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => reorderMaterials(o.id)}
-                          style={{ height: 36, borderRadius: 8, border: "1px solid #352999", color: "#352999", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+                          style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
                           className="bg-white hover:bg-[#EEF2FA] cursor-pointer"
                         >
                           Order again
@@ -1101,7 +1101,7 @@ export function LabPortal() {
                     placeholder="Test or department"
                     aria-label="Search tests or department"
                     style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
-                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                   />
                 </div>
                 <select
@@ -1109,7 +1109,7 @@ export function LabPortal() {
                   onChange={(e) => setTestOl(e.target.value)}
                   aria-label="Filter by outlab"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All outlabs</option>
                   {tests
@@ -1154,7 +1154,7 @@ export function LabPortal() {
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleTestSelection(t.id)}
-                          className="h-5 w-5 shrink-0 accent-[#352999] cursor-pointer"
+                          className="h-5 w-5 shrink-0 accent-[#1E3A6D] cursor-pointer"
                         />
                         <span className="min-w-0 flex-1">
                           <b className="block break-words text-[14px] font-semibold text-[#0C1B42] sm:text-[14.5px]">{t.n}</b>
@@ -1364,13 +1364,13 @@ export function LabPortal() {
                 disabled={selectedTestIds.length === 0}
                 style={{
                   minHeight: 44,
-                  backgroundColor: "#352999",
+                  backgroundColor: "#1E3A6D",
                   color: "#FFFFFF",
                   borderRadius: 8,
                   fontSize: 14,
                   fontWeight: 600,
                 }}
-                className="w-full px-4 py-2 transition hover:bg-[#2B217D] disabled:opacity-45 cursor-pointer"
+                className="w-full px-4 py-2 transition hover:bg-[#162C54] disabled:opacity-45 cursor-pointer"
               >
                 Place test/service order
               </button>
@@ -1418,8 +1418,8 @@ export function LabPortal() {
               <button
                 type="button"
                 onClick={() => setActiveTab("tests")}
-                style={{ minHeight: 42, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
-                className="w-full shadow-xs transition hover:bg-[#2B217D] sm:w-auto cursor-pointer"
+                style={{ minHeight: 42, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+                className="w-full shadow-xs transition hover:bg-[#162C54] sm:w-auto cursor-pointer"
               >
                 Order tests/services
               </button>
@@ -1440,7 +1440,7 @@ export function LabPortal() {
                     placeholder="Order, patient, sample or test"
                     aria-label="Search test/service orders"
                     style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
-                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                   />
                 </div>
                 <select
@@ -1448,7 +1448,7 @@ export function LabPortal() {
                   onChange={(e) => setToSt(e.target.value)}
                   aria-label="Filter by sample status"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All statuses</option>
                   <option value="in-progress">In progress</option>
@@ -1480,11 +1480,11 @@ export function LabPortal() {
                         padding: "0 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        backgroundColor: active ? "#1E3A6D" : "#FFFFFF",
                         color: active ? "#FFFFFF" : "#0C1B42",
-                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                        border: active ? "1px solid #1E3A6D" : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -1498,7 +1498,7 @@ export function LabPortal() {
                       setToQ("");
                       setToSt("");
                     }}
-                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    style={{ height: 36, color: "#1E3A6D", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
                     className="ml-auto rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
                     Clear filters
@@ -1570,7 +1570,7 @@ export function LabPortal() {
                                   backgroundColor:
                                     s.s < 0 ? "#FEECEC" : s.s === 4 ? "#E8F7EE" : "#EEF2FA",
                                   color:
-                                    s.s < 0 ? "#B3202C" : s.s === 4 ? "#1B7A43" : "#352999",
+                                    s.s < 0 ? "#B3202C" : s.s === 4 ? "#1B7A43" : "#1E3A6D",
                                 }}
                               >
                                 {getSampleStatusLabel(s)}
@@ -1589,7 +1589,7 @@ export function LabPortal() {
                                       reportFiles[s.sid]
                                     )
                                   }
-                                  style={{ border: "1px solid #352999", color: "#352999", borderRadius: 6, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}
+                                  style={{ border: "1px solid #1E3A6D", color: "#1E3A6D", borderRadius: 6, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}
                                   className="hover:bg-[#EEF2FA] cursor-pointer"
                                 >
                                   Download report
@@ -1627,7 +1627,7 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => setViewOrder(o)}
-                          style={{ height: 36, borderRadius: 8, border: "1px solid #352999", color: "#352999", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+                          style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
                           className="bg-white hover:bg-[#EEF2FA] cursor-pointer"
                         >
                           View order
@@ -1636,8 +1636,8 @@ export function LabPortal() {
                           <button
                             type="button"
                             onClick={() => setPayModalIds([o.id])}
-                            style={{ height: 36, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                            className="hover:bg-[#2B217D] cursor-pointer"
+                            style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
+                            className="hover:bg-[#162C54] cursor-pointer"
                           >
                             Pay now
                           </button>
@@ -1646,7 +1646,7 @@ export function LabPortal() {
                           type="button"
                           onClick={() => downloadGstInvoicePdf(o, currentLab)}
                           style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                          className="bg-white hover:border-[#352999] cursor-pointer"
+                          className="bg-white hover:border-[#1E3A6D] cursor-pointer"
                         >
                           Invoice
                         </button>
@@ -1698,8 +1698,8 @@ export function LabPortal() {
                 <button
                   type="button"
                   onClick={() => setPayModalIds(unpaid.map((o) => o.id))}
-                  style={{ minHeight: 42, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 18px", fontSize: 14, fontWeight: 600 }}
-                  className="w-full shadow-xs transition hover:bg-[#2B217D] sm:w-auto cursor-pointer"
+                  style={{ minHeight: 42, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 18px", fontSize: 14, fontWeight: 600 }}
+                  className="w-full shadow-xs transition hover:bg-[#162C54] sm:w-auto cursor-pointer"
                 >
                   Pay all due, {inr(dueAmount)}
                 </button>
@@ -1780,7 +1780,7 @@ export function LabPortal() {
                                 <button
                                   type="button"
                                   onClick={() => setViewOrder(o)}
-                                  style={{ height: 36, borderRadius: 8, border: "1px solid #352999", color: "#352999", padding: "0 11px", fontSize: 12.5, fontWeight: 600 }}
+                                  style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 11px", fontSize: 12.5, fontWeight: 600 }}
                                   className="cursor-pointer"
                                 >
                                   View
@@ -1789,7 +1789,7 @@ export function LabPortal() {
                                   <button
                                     type="button"
                                     onClick={() => setPayModalIds([o.id])}
-                                    style={{ height: 36, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+                                    style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
                                     className="cursor-pointer"
                                   >
                                     Pay now
@@ -1816,7 +1816,7 @@ export function LabPortal() {
                       >
                         <table style={{ width: "100%", borderCollapse: "collapse" }}>
                           <thead>
-                            <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                            <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                               <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Invoice</th>
                               <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Amount (incl. GST)</th>
                               <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Payment</th>
@@ -1854,7 +1854,7 @@ export function LabPortal() {
                                     <button
                                       type="button"
                                       onClick={() => setViewOrder(o)}
-                                      style={{ height: 36, borderRadius: 8, border: "1px solid #352999", color: "#352999", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+                                      style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
                                       className="bg-white hover:bg-[#EEF2FA] cursor-pointer"
                                     >
                                       View order
@@ -1863,8 +1863,8 @@ export function LabPortal() {
                                       <button
                                         type="button"
                                         onClick={() => setPayModalIds([o.id])}
-                                        style={{ height: 36, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                                        className="hover:bg-[#2B217D] cursor-pointer"
+                                        style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
+                                        className="hover:bg-[#162C54] cursor-pointer"
                                       >
                                         Pay now
                                       </button>
@@ -1873,7 +1873,7 @@ export function LabPortal() {
                                       type="button"
                                       onClick={() => downloadGstInvoicePdf(o, currentLab)}
                                       style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                                      className="bg-white hover:border-[#352999] cursor-pointer"
+                                      className="bg-white hover:border-[#1E3A6D] cursor-pointer"
                                     >
                                       Invoice
                                     </button>
@@ -1956,7 +1956,7 @@ export function LabPortal() {
                     updateCart(photoModal.mat.id, 1);
                     setPhotoModal(null);
                   }}
-                  className="min-h-[44px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+                  className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
                 >
                   {cart[photoModal.mat.id]
                     ? `Add one more (${cart[photoModal.mat.id]} in cart)`
@@ -2015,7 +2015,7 @@ export function LabPortal() {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="min-h-[44px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer"
+                className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
               >
                 Proceed to pay
               </button>

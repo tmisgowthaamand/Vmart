@@ -224,9 +224,9 @@ export function LoginView() {
             {/* AVM Labs logo (desktop left column; mobile shows it centered above Welcome Back!) */}
             <div className="hidden lg:block">
               <img
-                src="/vsoft-logo.png"
+                src="https://vsoft-cra.avmlabs.com/logos/avmlabs-logo.svg"
                 alt="AVM Labs — Wellness Laboratory"
-                className="h-auto w-[112px] object-contain xl:w-[128px]"
+                className="h-auto w-[152px] object-contain xl:w-[168px]"
               />
             </div>
 
@@ -267,7 +267,7 @@ export function LoginView() {
                   <span
                     aria-hidden="true"
                     className={
-                      tile.tone === "navy" ? "text-[#352999]" : "text-[#BA8835]"
+                      tile.tone === "navy" ? "text-[#1E3A6D]" : "text-[#BA8835]"
                     }
                   >
                     {tile.icon}
@@ -306,9 +306,9 @@ export function LoginView() {
               {/* Centered AVM Labs logo (mobile & tablet, matching reference) */}
               <div className="flex justify-center pt-2 pb-1 lg:hidden">
                 <img
-                  src="/vsoft-logo.png"
+                  src="https://vsoft-cra.avmlabs.com/logos/avmlabs-logo.svg"
                   alt="AVM Labs — Wellness Laboratory"
-                  style={{ width: 132, maxWidth: "100%", height: "auto" }}
+                  style={{ width: 152, maxWidth: "100%", height: "auto" }}
                   className="block object-contain"
                 />
               </div>
@@ -340,7 +340,7 @@ export function LoginView() {
                         onClick={() => selectRole(item.key)}
                         className={`flex h-[38px] w-full min-w-0 items-center justify-center gap-1 rounded-[6px] px-1 text-[12px] font-semibold transition cursor-pointer sm:gap-2 sm:px-2 sm:text-[13px] xl:h-[40px] xl:text-[13.5px] ${FOCUS_RING} ${
                           selected
-                            ? "bg-[#352999] text-white shadow-xs"
+                            ? "bg-[#1E3A6D] text-white shadow-xs"
                             : "bg-transparent text-[#0C1B42] hover:bg-white/70"
                         }`}
                       >
@@ -452,7 +452,7 @@ export function LoginView() {
                     <button
                       type="button"
                       onClick={handleForgotPassword}
-                      className={`rounded text-[12.5px] font-medium text-[#352999] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
+                      className={`rounded text-[12.5px] font-medium text-[#1E3A6D] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
                     >
                       Forgot password?
                     </button>
@@ -464,7 +464,7 @@ export function LoginView() {
               {infoMsg && (
                 <p
                   role="status"
-                  className="rounded-[8px] border border-[#352999]/20 bg-[#F1F2F6] px-3 py-2 text-[12.5px] font-medium text-[#0C1B42]"
+                  className="rounded-[8px] border border-[#1E3A6D]/20 bg-[#F1F2F6] px-3 py-2 text-[12.5px] font-medium text-[#0C1B42]"
                 >
                   {infoMsg}
                 </p>
@@ -483,7 +483,7 @@ export function LoginView() {
               <button
                 type="submit"
                 disabled={loading}
-                className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#352999] px-5 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-[#2B217D] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer xl:h-[48px] xl:text-[15px] ${FOCUS_RING}`}
+                className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#1E3A6D] px-5 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-[#162C54] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer xl:h-[48px] xl:text-[15px] ${FOCUS_RING}`}
               >
                 <span>
                   {loading
@@ -512,7 +512,7 @@ export function LoginView() {
                   setErrorMsg("");
                   setInfoMsg("");
                 }}
-                className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#352999] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
+                className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#1E3A6D] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
               >
                 <Smartphone className="h-[16px] w-[16px]" />
                 <span>
@@ -528,7 +528,7 @@ export function LoginView() {
                 <button
                   type="button"
                   onClick={() => handleInfoLink("Account access")}
-                  className={`rounded font-semibold text-[#352999] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
+                  className={`rounded font-semibold text-[#1E3A6D] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
                 >
                   Contact AVMLabs
                 </button>

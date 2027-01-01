@@ -181,7 +181,7 @@ export function AppHeader() {
                           minHeight: 48,
                           padding: "0 14px",
                           borderRadius: 10,
-                          backgroundColor: isCurrent ? "#352999" : "transparent",
+                          backgroundColor: isCurrent ? "#1E3A6D" : "transparent",
                           color: isCurrent ? "#FFFFFF" : "#0C1B42",
                           fontWeight: isCurrent ? 600 : 500,
                           fontSize: 14.5,
@@ -196,7 +196,7 @@ export function AppHeader() {
                           <span
                             style={{
                               backgroundColor: isCurrent ? "#FFFFFF" : "#BA8835",
-                              color: isCurrent ? "#352999" : "#FFFFFF",
+                              color: isCurrent ? "#1E3A6D" : "#FFFFFF",
                               borderRadius: 999,
                               padding: "2px 8px",
                               fontSize: 11.5,
@@ -224,7 +224,7 @@ export function AppHeader() {
                       width: 38,
                       height: 38,
                       borderRadius: 999,
-                      backgroundColor: "#352999",
+                      backgroundColor: "#1E3A6D",
                       color: "#FFFFFF",
                       fontSize: 13,
                     }}
@@ -323,7 +323,7 @@ export function AppHeader() {
                   >
                     {whoText}
                   </b>
-                  <span style={{ color: "#5F6678", fontSize: 12.5 }}>
+                  <span style={{ color: "#2D374E", fontSize: 13, fontWeight: 500 }}>
                     {ROLES_META[user.role].title} Portal
                   </span>
                 </div>
@@ -332,7 +332,7 @@ export function AppHeader() {
                     width: 40,
                     height: 40,
                     borderRadius: 999,
-                    backgroundColor: "#352999",
+                    backgroundColor: "#1E3A6D",
                     color: "#FFFFFF",
                     fontSize: 13.5,
                   }}
@@ -353,7 +353,7 @@ export function AppHeader() {
                   borderRadius: 8,
                   minHeight: 42,
                   padding: "0 16px",
-                  fontSize: 13.5,
+                  fontSize: 14,
                 }}
                 className="hidden items-center gap-2 font-semibold transition hover:bg-[#F7F8FA] lg:inline-flex cursor-pointer"
               >
@@ -404,8 +404,8 @@ export function AppHeader() {
                   onClick={() => setActiveTab(item.id)}
                   aria-current={isCurrent ? "page" : undefined}
                   style={{
-                    color: isCurrent ? "#0C1B42" : "#4F5870",
-                    fontWeight: isCurrent ? 600 : 500,
+                    color: isCurrent ? "#0C1B42" : "#1E293B",
+                    fontWeight: isCurrent ? 700 : 600,
                     fontSize: 14,
                     minHeight: 46,
                     borderBottom: isCurrent
@@ -417,14 +417,14 @@ export function AppHeader() {
                   }}
                   className="inline-flex items-center gap-2 whitespace-nowrap transition hover:text-[#0C1B42] cursor-pointer"
                 >
-                  <span style={{ color: isCurrent ? "#352999" : "#5F6678" }}>
+                  <span style={{ color: isCurrent ? "#1E3A6D" : "#5F6678" }}>
                     {TAB_ICONS[item.id]}
                   </span>
                   <span>{item.label}</span>
                   {badge > 0 && (
                     <span
                       style={{
-                        backgroundColor: isPriceBadge ? "#BA8835" : "#352999",
+                        backgroundColor: isPriceBadge ? "#BA8835" : "#1E3A6D",
                         color: "#FFFFFF",
                         borderRadius: 999,
                         padding: "2px 7px",
