@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using VMart.Core.DTOs;
 using VMart.Core.Entities;
 using VMart.Core.Interfaces;
+using VMart.Core.Validation;
 using VMart.Infrastructure.Data;
 using VMart.Infrastructure.Services;
 
@@ -24,6 +25,8 @@ namespace VMart.Api.Controllers;
 [ApiController]
 [Route("api/lab")]
 [Authorize(Roles = UserRoles.Lab)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(StatusCodes.Status403Forbidden)]
 public class LabController : ControllerBase
 {
     private readonly VMartDbContext _db;
@@ -34,10 +37,13 @@ public class LabController : ControllerBase
     private readonly DocumentNumberService _numbers;
     private readonly PaymentGatewayOptions _payOptions;
     private readonly IHostEnvironment _env;
+    private readonly ReportLinkOptions _reportLinks;
 
+    /// <summary>Creates the controller.</summary>
     public LabController(VMartDbContext db, IFileStorageService storage, IInvoicePdfService pdf, ITokenService tokens, IAuditService audit,
-        DocumentNumberService numbers, PaymentGatewayOptions payOptions, IHostEnvironment env)
+        DocumentNumberService numbers, PaymentGatewayOptions payOptions, IHostEnvironment env, ReportLinkOptions reportLinks)
     {
+        _reportLinks = reportLinks;
         _env = env;
         _db = db;
         _storage = storage;
@@ -51,6 +57,9 @@ public class LabController : ControllerBase
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
     private string CurrentLabId => User.FindFirstValue("lab_id") ?? string.Empty;
     private string? Ip => HttpContext.Connection.RemoteIpAddress?.ToString();
+
+    private Task Audit(string action, string entityType, string entityId, string? details = null, IReadOnlyCollection<string>? itemIds = null) =>
+        _audit.LogAsync(new AuditEntry(CurrentUserId, UserRoles.Lab, action, entityType, entityId, details, itemIds));
 
     /// <summary>The lab's profile: credit limit, credit due (unpaid credit orders minus credit notes), pay-now amount pending, credit balance and GST state code.</summary>
     [HttpGet("profile")]
@@ -66,33 +75,44 @@ public class LabController : ControllerBase
             GstDocuments.BuyerStateCodeOf(lab), lab.CreditBalance, pending));
     }
 
+    /// <summary>Active materials (shown to labs). Optional q (name/HSN), categoryId and paging (X-Total-Count).</summary>
     [HttpGet("materials")]
-    public async Task<ActionResult<List<MaterialDto>>> Materials([FromQuery] string? q, [FromQuery] string? categoryId)
+    [ProducesResponseType(typeof(List<MaterialDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<MaterialDto>>> Materials([FromQuery] string? q, [FromQuery] string? categoryId, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var query = _db.Materials.Include(m => m.Photos).Where(m => m.IsActive);
+        var query = _db.Materials.AsNoTracking().Include(m => m.Photos).Where(m => m.IsActive);
         if (!string.IsNullOrWhiteSpace(categoryId)) query = query.Where(m => m.CategoryId == categoryId);
-        var list = await query.OrderBy(m => m.Name).ToListAsync();
         if (!string.IsNullOrWhiteSpace(q))
-            list = list.Where(m => m.Name.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-
+        {
+            var pat = Paging.Contains(q);
+            query = query.Where(m => EF.Functions.ILike(m.Name, pat) || EF.Functions.ILike(m.HsnCode, pat));
+        }
+        var list = await query.OrderBy(m => m.Name).ThenBy(m => m.Id).ToPageAsync(page, pageSize, Response);
         return Ok(list.Select(m => new MaterialDto(m.Id, m.CategoryId, m.Name, m.PackSize, m.HsnCode, m.GstRate, m.PriceExclGst, m.Stock, m.IsActive, m.Photos.OrderBy(p => p.SortOrder).Select(p => p.Id).ToList())).ToList());
     }
 
+    /// <summary>Material categories.</summary>
     [HttpGet("categories")]
+    [ProducesResponseType(typeof(List<CategoryDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<CategoryDto>>> Categories() =>
         Ok(await _db.Categories.Select(c => new CategoryDto(c.Id, c.Name, c.Color)).ToListAsync());
 
     /// <summary>Public partner outlab directory for ordering tests (no phone, bank, or rates).</summary>
     [HttpGet("outlabs")]
+    [ProducesResponseType(typeof(List<OutlabPublicDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<OutlabPublicDto>>> Outlabs() =>
         Ok(await _db.Outlabs.Where(o => o.IsActive).OrderBy(o => o.Name)
             .Select(o => new OutlabPublicDto(o.Id, o.Name, o.City, o.State, o.Accreditation, o.IsActive))
             .ToListAsync());
 
+    /// <summary>A photo of an active material (BC-24: photos of hidden materials are not served to labs).</summary>
     [HttpGet("materials/{id}/photos/{photoId}")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "image/jpeg", "image/png")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetMaterialPhoto(string id, string photoId)
     {
-        var photo = await _db.MaterialPhotos.FirstOrDefaultAsync(p => p.Id == photoId && p.MaterialId == id);
+        var photo = await _db.MaterialPhotos.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == photoId && p.MaterialId == id && _db.Materials.Any(m => m.Id == id && m.IsActive));
         if (photo == null) return NotFound();
         var file = await _storage.OpenPrivateFileAsync(photo.StorageKey);
         if (file == null) return NotFound();
@@ -116,17 +136,19 @@ public class LabController : ControllerBase
 
     /// <summary>Returns only active, Admin-priced tests from active Outlabs. NEVER exposes OutlabRate.</summary>
     [HttpGet("tests")]
-    public async Task<ActionResult<List<TestForLabDto>>> Tests([FromQuery] string? q, [FromQuery] string? outlabId)
+    [ProducesResponseType(typeof(List<TestForLabDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<TestForLabDto>>> Tests([FromQuery] string? q, [FromQuery] string? outlabId, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var activeOutlabs = await _db.Outlabs.Where(o => o.IsActive).ToDictionaryAsync(o => o.Id, o => $"{o.Name}, {o.City}");
         var activeIds = activeOutlabs.Keys.ToList();
-        var list = await _db.LabTests
-            .Where(t => t.IsActive && t.LabPrice != null && activeIds.Contains(t.OutlabId))
-            .OrderBy(t => t.Name).ThenBy(t => t.LabPrice)
-            .ToListAsync();
-
-        if (!string.IsNullOrWhiteSpace(outlabId)) list = list.Where(t => t.OutlabId == outlabId).ToList();
-        if (!string.IsNullOrWhiteSpace(q)) list = list.Where(t => (t.Name + " " + t.Department).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        var query = _db.LabTests.AsNoTracking().Where(t => t.IsActive && t.LabPrice != null && activeIds.Contains(t.OutlabId));
+        if (!string.IsNullOrWhiteSpace(outlabId)) query = query.Where(t => t.OutlabId == outlabId);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = Paging.Contains(q);
+            query = query.Where(t => EF.Functions.ILike(t.Name, pat) || EF.Functions.ILike(t.Department, pat));
+        }
+        var list = await query.OrderBy(t => t.Name).ThenBy(t => t.LabPrice).ThenBy(t => t.Id).ToPageAsync(page, pageSize, Response);
 
         return Ok(list.Select(t => new TestForLabDto(
             t.Id, t.OutlabId, activeOutlabs.GetValueOrDefault(t.OutlabId, ""), t.Name,
@@ -137,13 +159,13 @@ public class LabController : ControllerBase
     /// <summary>The lab's material orders with payment mode, payment status, invoice number, amount due and credit notes.</summary>
     [HttpGet("orders/materials")]
     [ProducesResponseType(typeof(List<MaterialOrderDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<MaterialOrderDto>>> MyMaterialOrders([FromQuery] int? status)
+    public async Task<ActionResult<List<MaterialOrderDto>>> MyMaterialOrders([FromQuery] int? status, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var lab = await _db.Labs.FindAsync(CurrentLabId);
         if (lab == null) return Forbid();
-        var query = _db.MaterialOrders.Include(o => o.Items).Where(o => o.LabId == lab.Id);
+        var query = _db.MaterialOrders.AsNoTracking().Include(o => o.Items).Where(o => o.LabId == lab.Id);
         if (status.HasValue) query = query.Where(o => o.Status == status.Value);
-        var list = await query.OrderByDescending(o => o.OrderedAtUtc).ToListAsync();
+        var list = await query.OrderByDescending(o => o.OrderedAtUtc).ThenBy(o => o.Id).ToPageAsync(page, pageSize, Response);
         var f = await BillingSupport.OrderFinanceContext.LoadAsync(_db, list.Select(o => o.Id));
         return Ok(list.Select(o => BillingSupport.MapMaterialOrder(o, $"{lab.Name}, {lab.City}", f)).ToList());
     }
@@ -264,18 +286,19 @@ public class LabController : ControllerBase
     /// <summary>The lab's test orders (patient details, lab prices only) with payment status, invoice number and amount due.</summary>
     [HttpGet("orders/tests")]
     [ProducesResponseType(typeof(List<TestOrderForLabDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<TestOrderForLabDto>>> MyTestOrders([FromQuery] int? status)
+    public async Task<ActionResult<List<TestOrderForLabDto>>> MyTestOrders([FromQuery] int? status, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var lab = await _db.Labs.FindAsync(CurrentLabId);
         if (lab == null) return Forbid();
         var outs = await _db.Outlabs.ToDictionaryAsync(o => o.Id, o => $"{o.Name}, {o.City}");
-        var query = _db.TestOrders.Include(o => o.Samples).Where(o => o.LabId == lab.Id);
+        var query = _db.TestOrders.AsNoTracking().Include(o => o.Samples).Where(o => o.LabId == lab.Id);
         if (status.HasValue) query = query.Where(o => o.Samples.Any(s => s.Status == status.Value));
-        var list = await query.OrderByDescending(o => o.OrderedAtUtc).ToListAsync();
+        var list = await query.OrderByDescending(o => o.OrderedAtUtc).ThenBy(o => o.Id).ToPageAsync(page, pageSize, Response);
         var f = await BillingSupport.OrderFinanceContext.LoadAsync(_db, list.Select(o => o.Id));
 
-        await _audit.LogAsync(CurrentUserId, UserRoles.Lab, "VIEW_TEST_ORDERS", "TestOrder", lab.Id,
-            $"Count={list.Count};Orders={string.Join(",", list.Take(200).Select(o => o.Id))}", Ip);
+        // BC-10: every order (patient) and sample exposed is recorded.
+        await Audit("VIEW_TEST_ORDERS", "TestOrder", lab.Id, $"Returned={list.Count};Status={status}",
+            list.Select(o => o.Id).Concat(list.SelectMany(o => o.Samples.Select(s => s.SampleId))).ToList());
         return Ok(list.Select(o => BillingSupport.MapTestOrderForLab(o, $"{lab.Name}, {lab.City}", outs, f)).ToList());
     }
 
@@ -377,7 +400,7 @@ public class LabController : ControllerBase
             PaymentMode = req.PaymentMode,
             PaymentExpiresAtUtc = req.PaymentMode == PaymentModes.Now ? now.Add(_payOptions.PendingWindow) : null,
             PatientName = req.Patient.Name.Trim(), PatientAge = req.Patient.Age, PatientSex = req.Patient.Sex.Trim(),
-            PatientPhone = (req.Patient.Phone ?? "").Trim(), SampleReference = req.Patient.SampleReference.Trim(),
+            PatientPhone = InputRules.NormalizeIndianMobile(req.Patient.Phone) ?? "", SampleReference = req.Patient.SampleReference.Trim(),
             ReferringDoctor = (req.Patient.ReferringDoctor ?? "").Trim(), PatientConsentGiven = true,
             Subtotal = totals.Subtotal, Cgst = totals.Cgst, Sgst = totals.Sgst, Igst = totals.Igst, Total = totals.Total, Samples = samples
         };
@@ -387,8 +410,8 @@ public class LabController : ControllerBase
         var invoice = GstDocuments.BuildInvoice(OrderKinds.Test, order.Id, lab, seller, number, fy, now, lines, isIntra);
         _db.Invoices.Add(invoice);
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(CurrentUserId, UserRoles.Lab, "CREATE_TEST_ORDER", "TestOrder", order.Id,
-            $"Invoice={invoice.InvoiceNumber};Mode={order.PaymentMode};Total={order.Total};Samples={string.Join(",", samples.Select(s => s.SampleId))}", Ip);
+        await Audit("CREATE_TEST_ORDER", "TestOrder", order.Id,
+            $"Invoice={invoice.InvoiceNumber};Mode={order.PaymentMode};Total={order.Total}", new[] { order.Id }.Concat(samples.Select(s => s.SampleId)).ToList());
         await tx.CommitAsync();
 
         var f = new BillingSupport.OrderFinanceContext(new() { [order.Id] = (invoice.Id, invoice.InvoiceNumber) }, new());
@@ -444,15 +467,58 @@ public class LabController : ControllerBase
         return await BillingSupport.CreditNotePdfAsync(this, _db, _pdf, _audit, cn, CurrentUserId, UserRoles.Lab);
     }
 
+    /// <summary>Short-lived, single-use link to the uploaded report file (Reports:LinkMinutes, default 5). Audited.</summary>
     [HttpGet("samples/{sampleId}/report-link")]
+    [ProducesResponseType(typeof(ReportLinkResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportLinkResponse>> GetReportLink(string sampleId)
     {
-        var owns = await _db.TestOrders.Where(o => o.LabId == CurrentLabId).AnyAsync(o => o.Samples.Any(s => s.SampleId == sampleId && s.Status == 4));
-        if (!owns) return NotFound(new { message = "Report not found or not ready." });
+        var owns = await _db.TestOrders.Where(o => o.LabId == CurrentLabId && o.CancelledAtUtc == null)
+            .AnyAsync(o => o.Samples.Any(s => s.SampleId == sampleId && s.Status == VMartConstants.SampleStatusReportReady && s.ReportStorageKey != null));
+        if (!owns) return NotFound(new { message = "No report file for this sample yet." });
 
-        var ttl = TimeSpan.FromMinutes(15);
-        var token = _tokens.CreateReportDownloadToken(sampleId, CurrentUserId, UserRoles.Lab, ttl);
-        await _audit.LogAsync(CurrentUserId, UserRoles.Lab, "CREATE_REPORT_LINK", "TestSample", sampleId, null, Ip);
-        return Ok(new ReportLinkResponse(sampleId, $"/api/reports/download?token={Uri.EscapeDataString(token)}", DateTime.UtcNow.Add(ttl)));
+        var token = _tokens.CreateReportDownloadToken(sampleId, CurrentUserId, UserRoles.Lab, _reportLinks.Ttl);
+        await Audit("CREATE_REPORT_LINK", "TestSample", sampleId, null, new[] { sampleId });
+        return Ok(new ReportLinkResponse(sampleId, $"/api/reports/download?token={Uri.EscapeDataString(token)}", DateTime.UtcNow.Add(_reportLinks.Ttl)));
+    }
+
+    // ---------- Notifications (BC-08) ----------
+    /// <summary>The lab's in-app notifications (report ready), newest first. unreadOnly=true for unread only; X-Unread-Count header.</summary>
+    [HttpGet("notifications")]
+    [ProducesResponseType(typeof(List<NotificationDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<NotificationDto>>> Notifications([FromQuery] bool unreadOnly = false, [FromQuery] int take = 50)
+    {
+        var query = _db.Notifications.AsNoTracking().Where(n => n.LabId == CurrentLabId);
+        var unread = await query.CountAsync(n => n.ReadAtUtc == null);
+        Response.Headers["X-Unread-Count"] = unread.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (unreadOnly) query = query.Where(n => n.ReadAtUtc == null);
+        var list = await query.OrderByDescending(n => n.CreatedAtUtc).Take(Math.Clamp(take, 1, 200))
+            .Select(n => new NotificationDto(n.Id, n.Kind, n.Title, n.Message, n.EntityType, n.EntityId, n.CreatedAtUtc, n.ReadAtUtc))
+            .ToListAsync();
+        return Ok(list);
+    }
+
+    /// <summary>Marks one notification read.</summary>
+    [HttpPatch("notifications/{id}/read")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> MarkNotificationRead(string id)
+    {
+        var n = await _db.Notifications.FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
+        if (n == null) return NotFound();
+        if (n.ReadAtUtc == null) { n.ReadAtUtc = DateTime.UtcNow; n.ReadByUserId = CurrentUserId; await _db.SaveChangesAsync(); }
+        return NoContent();
+    }
+
+    /// <summary>Marks all the lab's notifications read.</summary>
+    [HttpPost("notifications/read-all")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> MarkAllNotificationsRead()
+    {
+        var now = DateTime.UtcNow;
+        var uid = CurrentUserId;
+        await _db.Notifications.Where(x => x.LabId == CurrentLabId && x.ReadAtUtc == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReadAtUtc, now).SetProperty(x => x.ReadByUserId, uid));
+        return NoContent();
     }
 }

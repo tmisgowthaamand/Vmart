@@ -3,15 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using VMart.Core.DTOs;
 using VMart.Core.Entities;
 using VMart.Core.Interfaces;
+using VMart.Core.Validation;
 using VMart.Infrastructure.Data;
 using VMart.Infrastructure.Services;
 
@@ -19,23 +22,36 @@ namespace VMart.Api.Controllers;
 
 /// <summary>
 /// Outlab partner endpoints.
-/// SECURITY: Strictly scoped to authenticated outlab_id at the TestSample level.
-/// NEVER exposes LabPrice or sibling samples from other Outlabs.
+/// SECURITY: Strictly scoped to the authenticated outlab_id at the TestSample level.
+/// NEVER exposes LabPrice or sibling samples from other Outlabs. Every patient-data read is audited with the sample IDs (BC-10).
 /// </summary>
 [ApiController]
 [Route("api/outlab")]
 [Authorize(Roles = UserRoles.Outlab)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(StatusCodes.Status403Forbidden)]
 public class OutlabController : ControllerBase
 {
+    /// <summary>Max rows in one CSV export (use a date range for more).</summary>
+    public const int MaxExportRows = 10000;
+    /// <summary>Max length of a result summary.</summary>
+    public const int MaxResultSummary = 4000;
+    private static readonly TimeSpan Ist = TimeSpan.FromHours(5.5);
+
     private readonly VMartDbContext _db;
     private readonly IFileStorageService _storage;
     private readonly ITokenService _tokens;
     private readonly IAuditService _audit;
     private readonly DocumentNumberService _numbers;
     private readonly PaymentGatewayOptions _payOptions;
+    private readonly ReportLinkOptions _reportLinks;
+    private readonly IExternalNotificationSender _notify;
+    private readonly ILogger<OutlabController> _logger;
 
+    /// <summary>Creates the controller.</summary>
     public OutlabController(VMartDbContext db, IFileStorageService storage, ITokenService tokens, IAuditService audit,
-        DocumentNumberService numbers, PaymentGatewayOptions payOptions)
+        DocumentNumberService numbers, PaymentGatewayOptions payOptions, ReportLinkOptions reportLinks,
+        IExternalNotificationSender notify, ILogger<OutlabController> logger)
     {
         _db = db;
         _storage = storage;
@@ -43,10 +59,16 @@ public class OutlabController : ControllerBase
         _audit = audit;
         _numbers = numbers;
         _payOptions = payOptions;
+        _reportLinks = reportLinks;
+        _notify = notify;
+        _logger = logger;
     }
 
     private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
     private string CurrentOutlabId => User.FindFirstValue("outlab_id") ?? string.Empty;
+
+    private Task Audit(string action, string entityType, string entityId, string? details = null, IReadOnlyCollection<string>? itemIds = null, object? before = null, object? after = null) =>
+        _audit.LogAsync(new AuditEntry(CurrentUserId, UserRoles.Outlab, action, entityType, entityId, details, itemIds, before, after));
 
     /// <summary>
     /// BC-01: outlabs only see samples of orders that are released for processing: not cancelled, and either on
@@ -56,31 +78,42 @@ public class OutlabController : ControllerBase
         _db.TestSamples.Where(s => s.OutlabId == CurrentOutlabId &&
             _db.TestOrders.Any(o => o.Id == s.OrderId && o.CancelledAtUtc == null && (o.PaymentMode == PaymentModes.Credit || o.Paid)));
 
+    /// <summary>The outlab's public profile.</summary>
     [HttpGet("profile")]
+    [ProducesResponseType(typeof(OutlabPublicDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<OutlabPublicDto>> Profile()
     {
-        var ol = await _db.Outlabs.FindAsync(CurrentOutlabId);
+        var ol = await _db.Outlabs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == CurrentOutlabId);
         if (ol == null || !ol.IsActive) return Forbid();
         return Ok(new OutlabPublicDto(ol.Id, ol.Name, ol.City, ol.State, ol.Accreditation, ol.IsActive));
     }
 
-    /// <summary>The outlab's samples (patient details, outlab rate only). Samples of unpaid pay-now and cancelled orders are not returned (BC-01).</summary>
+    /// <summary>
+    /// The outlab's samples with patient details and the outlab rate only. Samples of unpaid pay-now and cancelled orders
+    /// are not returned (BC-01). Filters: q (patient, sample, test, reference, order), status, from/to (order date, IST, yyyy-MM-dd); paging.
+    /// Audited with the sample IDs returned.
+    /// </summary>
     [HttpGet("samples")]
     [ProducesResponseType(typeof(List<TestSampleForOutlabDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<TestSampleForOutlabDto>>> Samples([FromQuery] string? q, [FromQuery] int? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    public async Task<ActionResult<List<TestSampleForOutlabDto>>> Samples([FromQuery] string? q, [FromQuery] int? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var rows = await QueryMySamplesAsync(q, status, from, to);
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "VIEW_PATIENT_SAMPLES", "TestSample", CurrentOutlabId, $"Count={rows.Count}", HttpContext.Connection.RemoteIpAddress?.ToString());
+        var rows = (await QueryMySamplesAsync(q, status, from, to)).ToPage(page, pageSize, Response);
+        await Audit("VIEW_PATIENT_SAMPLES", "TestSample", CurrentOutlabId, $"Returned={rows.Count};{FilterText(q, status, from, to)}",
+            rows.Select(r => r.SampleId).ToList());
         return Ok(rows);
     }
 
-    /// <summary>CSV of the same released samples as GET samples (exports rate limit).</summary>
+    /// <summary>CSV of the same released samples as GET samples (max 10,000 rows; exports rate limit). Audited with every exported sample ID.</summary>
     [HttpGet("samples/export")]
     [EnableRateLimiting(RateLimitPolicies.Exports)]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ExportSamplesCsv([FromQuery] string? q, [FromQuery] int? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
     {
         var rows = await QueryMySamplesAsync(q, status, from, to);
+        if (rows.Count > MaxExportRows)
+            return BadRequest(new { message = $"The export has {rows.Count} rows; the maximum is {MaxExportRows}. Choose a shorter date range." });
         var csvRows = new List<IEnumerable<object?>>
         {
             new[] { "Sample ID", "Order", "Order date", "Patient name", "Age", "Sex", "Mobile", "Sample reference", "Referring doctor", "Test", "Sample and storage", "Sent by", "Status" }
@@ -89,22 +122,27 @@ public class OutlabController : ControllerBase
         {
             csvRows.Add(new object?[]
             {
-                r.SampleId, r.OrderId, r.OrderedAtUtc.ToString("yyyy-MM-dd"),
+                r.SampleId, r.OrderId, (r.OrderedAtUtc + Ist).ToString("yyyy-MM-dd"),
                 r.PatientName, r.PatientAge, r.PatientSex, r.PatientPhone,
                 r.SampleReference, r.ReferringDoctor, r.TestName, r.SampleAndStorage,
                 r.SentByLab, r.StatusLabel
             });
         }
 
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "EXPORT_ORDERS_CSV", "TestSample", CurrentOutlabId, $"Exported {rows.Count} rows with patient details", HttpContext.Connection.RemoteIpAddress?.ToString());
+        await Audit("EXPORT_ORDERS_CSV", "TestSample", CurrentOutlabId, $"Exported={rows.Count} rows with patient details;{FilterText(q, status, from, to)}",
+            rows.Select(r => r.SampleId).ToList());
+        Response.Headers["Cache-Control"] = "no-store";
         var bytes = TaxAndCsvHelpers.BuildCsvBytes(csvRows);
-        return File(bytes, "text/csv; charset=utf-8", $"vmart-order-list-{DateTime.UtcNow:yyyy-MM-dd}.csv");
+        return File(bytes, "text/csv; charset=utf-8", $"vmart-order-list-{(DateTime.UtcNow + Ist):yyyy-MM-dd}.csv");
     }
 
+    private static string FilterText(string? q, int? status, DateTime? from, DateTime? to) =>
+        $"Q={(q ?? "").Trim()};Status={status};From={from:yyyy-MM-dd};To={to:yyyy-MM-dd}";
+
     /// <summary>
-    /// Moves a released sample forward, or rejects it (status &lt; 0, reason required). Rejection issues a GST credit note
-    /// for that sample's invoice line (own FY series) on unpaid AND paid orders: unpaid -&gt; reduces the amount due,
-    /// paid -&gt; added to the lab's credit balance. Response includes creditNoteNumber when one was issued.
+    /// Moves a released sample exactly one step forward (Ordered -&gt; Collected -&gt; Received -&gt; In testing; BC-23), or rejects
+    /// it (status -1, reason from the list or "Other: text"). Rejection issues a GST credit note for that sample's invoice
+    /// line (own FY series) on unpaid AND paid orders: unpaid -&gt; reduces the amount due, paid -&gt; added to the lab's credit balance.
     /// </summary>
     [HttpPatch("samples/{sampleId}/status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -120,23 +158,22 @@ public class OutlabController : ControllerBase
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {orderId} FOR UPDATE");
         var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId);
         if (sample == null) return NotFound();
-        if (sample.Status == 4) return BadRequest(new { message = "Report is already uploaded for this sample." });
-        if (sample.Status < 0) return BadRequest(new { message = "Rejected samples cannot be updated." });
+        var transitionError = InputRules.CheckSampleTransition(sample.Status, req.Status);
+        if (transitionError != null) return BadRequest(new { message = transitionError });
+        var beforeStatus = sample.Status;
 
         string? creditNoteNumber = null;
+        string? creditNoteId = null;
         if (req.Status < 0)
         {
-            if (string.IsNullOrWhiteSpace(req.RejectionReason))
-                return BadRequest(new { message = "Rejection reason is required." });
-            var reason = req.RejectionReason.Trim();
-            if (reason.Length > 300) return BadRequest(new { message = "Rejection reason must be at most 300 characters." });
+            var reason = InputRules.NormalizeRejectionReason(req.RejectionReason);
+            if (reason == null) return BadRequest(new { message = InputRules.RejectionReasonMessage });
 
             var order = await _db.TestOrders.FirstAsync(o => o.Id == orderId);
             if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { order.Id }, _payOptions.PendingWindow))
                 return Conflict(new { message = "A payment is currently pending for this order. Try again after payment completes or expires." });
 
-            // BC-05: the issued invoice is never edited. A credit note reverses this sample's invoice line:
-            // unpaid order -> reduces the amount due; paid order -> added to the lab's credit balance.
+            // BC-05: the issued invoice is never edited. A credit note reverses this sample's invoice line.
             var inv = await _db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.OrderId == order.Id);
             if (inv == null) return Conflict(new { message = "The invoice for this order was not found. Contact Admin." });
             if (await _db.CreditNoteLines.AnyAsync(l => l.SourceRef == sample.SampleId && _db.CreditNotes.Any(c => c.Id == l.CreditNoteId && c.InvoiceId == inv.Id)))
@@ -168,38 +205,63 @@ public class OutlabController : ControllerBase
                 lab.CreditBalance = TaxAndCsvHelpers.R2(lab.CreditBalance + cn.Total);
             }
             creditNoteNumber = cn.CreditNoteNumber;
-            sample.Status = -1;
+            creditNoteId = cn.Id;
+            sample.Status = VMartConstants.SampleStatusRejected;
             sample.RejectionReason = reason;
             sample.UpdatedAtUtc = now;
             await _db.SaveChangesAsync();
-            await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "ISSUE_CREDIT_NOTE", "CreditNote", cn.Id,
-                $"Number={cn.CreditNoteNumber};Invoice={inv.InvoiceNumber};Sample={sample.SampleId};Total={cn.Total};AppliedAs={appliedAs}",
-                HttpContext.Connection.RemoteIpAddress?.ToString());
+            // The amount stays out of the outlab audit row (price secrecy); Admin sees it on the credit note.
+            await Audit("ISSUE_CREDIT_NOTE", "CreditNote", cn.Id, $"Number={cn.CreditNoteNumber};Invoice={inv.InvoiceNumber};Sample={sample.SampleId};AppliedAs={appliedAs}",
+                new[] { sample.SampleId, cn.Id });
         }
         else
         {
-            if (req.Status < sample.Status)
-                return BadRequest(new { message = "Sample status cannot move backwards." });
             sample.Status = req.Status;
             sample.UpdatedAtUtc = DateTime.UtcNow;
             await _db.SaveChangesAsync();
         }
+        await Audit("UPDATE_SAMPLE_STATUS", "TestSample", sampleId, creditNoteId != null ? $"CreditNote={creditNoteId}" : null, new[] { sampleId },
+            before: new { Status = beforeStatus }, after: new { sample.Status, sample.RejectionReason });
         await tx.CommitAsync();
-
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "UPDATE_SAMPLE_STATUS", "TestSample", sampleId, $"Status={sample.Status}", HttpContext.Connection.RemoteIpAddress?.ToString());
         return Ok(new { sample.SampleId, sample.Status, StatusLabel = TaxAndCsvHelpers.GetSampleStatusLabel(sample.Status), creditNoteNumber });
     }
 
-    /// <summary>Uploads a report (PDF/JPG/PNG, max 10 MB) and/or result summary for a released sample; sets Report ready.</summary>
+    /// <summary>
+    /// Uploads a report (PDF/JPG/PNG by signature, max 10 MB) and/or result summary (max 4000) for a released sample that
+    /// is Received, In testing or already Report ready (replacement). Sets Report ready. Every file is kept as a new
+    /// version (never overwritten). The ordering lab gets an in-app notification (BC-08).
+    /// </summary>
     [HttpPost("samples/{sampleId}/report")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(10_000_000)]
+    [RequestSizeLimit(UploadLimits.MaxRequestBytes)]
     public async Task<IActionResult> UploadReport(string sampleId, [FromForm] string? resultSummary, IFormFile? file)
     {
+        if (resultSummary != null && resultSummary.Trim().Length > MaxResultSummary)
+            return BadRequest(new { message = $"Result summary must be at most {MaxResultSummary} characters." });
+        string? safeContentType = null;
+        byte[]? content = null;
+        string? ext = null;
+        if (file != null && file.Length > 0)
+        {
+            ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext is not (".pdf" or ".jpg" or ".jpeg" or ".png"))
+                return BadRequest(new { message = "Only PDF, JPG, or PNG files are allowed." });
+            if (file.Length > UploadLimits.MaxFileBytes)
+                return BadRequest(new { message = UploadLimits.FileTooLarge });
+            await using var s = file.OpenReadStream();
+            using var ms = new MemoryStream();
+            await s.CopyToAsync(ms);
+            content = ms.ToArray();
+            using var check = new MemoryStream(content, writable: false);
+            if (!TaxAndCsvHelpers.HasValidMagicBytes(check, ext, out var ct))
+                return BadRequest(new { message = "File content does not match PDF, JPG, or PNG signature." });
+            safeContentType = ct;
+        }
+
         await using var tx = await _db.Database.BeginTransactionAsync();
         var orderId = await MyReleasedSamples().Where(s => s.SampleId == sampleId).Select(s => s.OrderId).FirstOrDefaultAsync();
         if (orderId == null) return NotFound();
@@ -208,163 +270,259 @@ public class OutlabController : ControllerBase
         var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId);
         if (sample == null) return NotFound();
         if (sample.Status < 0) return BadRequest(new { message = "Cannot upload a report for a rejected sample." });
-
-        if ((file == null || file.Length == 0) && string.IsNullOrWhiteSpace(resultSummary) && string.IsNullOrWhiteSpace(sample.ResultSummary))
+        if (sample.Status < VMartConstants.SampleStatusReceived)
+            return BadRequest(new { message = "Mark the sample as Received before uploading the report." });
+        if (content == null && string.IsNullOrWhiteSpace(resultSummary) && string.IsNullOrWhiteSpace(sample.ResultSummary))
             return BadRequest(new { message = "Provide a result summary or a report file." });
 
-        if (file != null && file.Length > 0)
+        var before = new { sample.Status, sample.ReportVersion, sample.ReportFileName };
+        ReportVersion? version = null;
+        if (content != null)
         {
-            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-            if (ext is not (".pdf" or ".jpg" or ".jpeg" or ".png"))
-                return BadRequest(new { message = "Only PDF, JPG, or PNG files are allowed." });
-            if (file.Length > 10_000_000)
-                return BadRequest(new { message = "File size must not exceed 10 MB." });
-
-            await using var stream = file.OpenReadStream();
-            if (!TaxAndCsvHelpers.HasValidMagicBytes(stream, ext, out var safeContentType))
-                return BadRequest(new { message = "File content does not match PDF, JPG, or PNG signature." });
-
-            await _storage.DeleteIfExistsAsync(sample.ReportStorageKey);
-            sample.ReportStorageKey = await _storage.SavePrivateFileAsync("reports", file.FileName, stream);
-            sample.ReportFileName = Path.GetFileName(file.FileName);
+            // BC-08: write the new file first; the previous version is kept (never deleted), so a failed save loses nothing.
+            using var upload = new MemoryStream(content, writable: false);
+            var key = await _storage.SavePrivateFileAsync("reports", file!.FileName, upload);
+            var fileName = SafeFileName(file.FileName);
+            version = new ReportVersion
+            {
+                SampleId = sample.SampleId, VersionNo = sample.ReportVersion + 1, StorageKey = key, FileName = fileName,
+                ContentType = safeContentType!, SizeBytes = content.LongLength, Sha256 = Convert.ToHexString(SHA256.HashData(content)),
+                UploadedByUserId = CurrentUserId
+            };
+            _db.ReportVersions.Add(version);
+            sample.ReportVersion = version.VersionNo;
+            sample.ReportStorageKey = key;
+            sample.ReportFileName = fileName;
             sample.ReportContentType = safeContentType;
         }
 
-        if (resultSummary != null)
-            sample.ResultSummary = resultSummary.Trim();
-        sample.Status = 4;
+        if (resultSummary != null) sample.ResultSummary = resultSummary.Trim();
+        var wasReady = sample.Status == VMartConstants.SampleStatusReportReady;
+        sample.Status = VMartConstants.SampleStatusReportReady;
         sample.UpdatedAtUtc = DateTime.UtcNow;
+
+        var order = await _db.TestOrders.AsNoTracking().FirstAsync(o => o.Id == orderId);
+        _db.Notifications.Add(new Notification
+        {
+            LabId = order.LabId,
+            Kind = NotificationKinds.ReportReady,
+            Title = wasReady ? "Report updated" : "Report ready",
+            Message = $"{(wasReady ? "An updated report" : "The report")} for sample {sample.SampleId} ({sample.TestName}) is ready to download.",
+            EntityType = "TestSample",
+            EntityId = sample.SampleId
+        });
         await _db.SaveChangesAsync();
+        await Audit(wasReady ? "REPLACE_REPORT" : "UPLOAD_REPORT", "TestSample", sampleId, version != null ? $"Version={version.VersionNo};Size={version.SizeBytes}" : "Summary only",
+            new[] { sampleId }, before: before, after: new { sample.Status, sample.ReportVersion, sample.ReportFileName });
         await tx.CommitAsync();
 
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "UPLOAD_REPORT", "TestSample", sampleId, sample.ReportFileName ?? "Summary only", HttpContext.Connection.RemoteIpAddress?.ToString());
-        return Ok(new { sample.SampleId, sample.Status, sample.ReportFileName });
+        if (_notify.IsConfigured)
+        {
+            try { await _notify.SendReportReadyAsync(order.LabId, sample.SampleId, sample.TestName); }
+            catch (Exception ex) { _logger.LogWarning("Report-ready alert failed for {SampleId} ({ErrorType}).", sample.SampleId, ex.GetType().Name); }
+        }
+        return Ok(new { sample.SampleId, sample.Status, sample.ReportFileName, sample.ReportVersion });
     }
 
-    /// <summary>15-minute signed download link for a released, report-ready sample.</summary>
+    private static string SafeFileName(string name)
+    {
+        var n = Path.GetFileName(name ?? "report");
+        var clean = new string(n.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ').ToArray()).Trim();
+        if (clean.Length == 0) clean = "report";
+        return clean.Length > 120 ? clean[^120..] : clean;
+    }
+
+    /// <summary>Short-lived, single-use download link for a released, report-ready sample with a file (Reports:LinkMinutes, default 5).</summary>
     [HttpGet("samples/{sampleId}/report-link")]
     [ProducesResponseType(typeof(ReportLinkResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportLinkResponse>> GetReportLink(string sampleId)
     {
-        var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId && s.Status == 4);
-        if (sample == null) return NotFound();
-        var ttl = TimeSpan.FromMinutes(15);
-        var token = _tokens.CreateReportDownloadToken(sampleId, CurrentUserId, UserRoles.Outlab, ttl);
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "CREATE_REPORT_LINK", "TestSample", sampleId, null, HttpContext.Connection.RemoteIpAddress?.ToString());
-        return Ok(new ReportLinkResponse(sampleId, $"/api/reports/download?token={Uri.EscapeDataString(token)}", DateTime.UtcNow.Add(ttl)));
+        var sample = await MyReleasedSamples().AsNoTracking()
+            .FirstOrDefaultAsync(s => s.SampleId == sampleId && s.Status == VMartConstants.SampleStatusReportReady && s.ReportStorageKey != null);
+        if (sample == null) return NotFound(new { message = "No report file for this sample." });
+        var token = _tokens.CreateReportDownloadToken(sampleId, CurrentUserId, UserRoles.Outlab, _reportLinks.Ttl);
+        await Audit("CREATE_REPORT_LINK", "TestSample", sampleId, null, new[] { sampleId });
+        return Ok(new ReportLinkResponse(sampleId, $"/api/reports/download?token={Uri.EscapeDataString(token)}", DateTime.UtcNow.Add(_reportLinks.Ttl)));
     }
 
     // ---------- My Tests / Services (NEVER exposes LabPrice) ----------
-    [HttpGet("my-tests")]
-    public async Task<ActionResult<List<TestForOutlabDto>>> MyTests([FromQuery] string? q)
+    private static TestForOutlabDto MapMyTest(LabTest t)
     {
-        var list = await _db.LabTests.Where(t => t.OutlabId == CurrentOutlabId).OrderBy(t => t.Name).ToListAsync();
-        if (!string.IsNullOrWhiteSpace(q))
-            list = list.Where(t => (t.Name + " " + t.Department).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-
-        return Ok(list.Select(t => new TestForOutlabDto(
-            t.Id, t.Name, t.Department, t.SampleAndStorage, t.SacCode, t.GstRate, t.TatDays,
-            t.OutlabRate, t.LabPrice.HasValue, t.IsActive
-        )).ToList());
+        var priced = t.LabPrice.HasValue;
+        var live = priced && t.IsActive;
+        var status = !priced ? "Waiting for AVMLabs pricing"
+            : t.AwaitingReview ? "Waiting for AVMLabs review"
+            : !t.OutlabActive ? "Turned off by you"
+            : !t.AdminActive ? "Not offered by AVMLabs"
+            : "Live";
+        return new TestForOutlabDto(t.Id, t.Name, t.Department, t.SampleAndStorage, t.SacCode, t.GstRate, t.TatDays,
+            t.OutlabRate, priced, t.OutlabActive, t.AwaitingReview, live, status);
     }
 
+    private static object Snapshot(LabTest t) => Snap.OutlabTest(t);
+
+    /// <summary>The outlab's own tests (own rate only). Optional q and paging.</summary>
+    [HttpGet("my-tests")]
+    [ProducesResponseType(typeof(List<TestForOutlabDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<TestForOutlabDto>>> MyTests([FromQuery] string? q, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var query = _db.LabTests.AsNoTracking().Where(t => t.OutlabId == CurrentOutlabId);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = Paging.Contains(q);
+            query = query.Where(t => EF.Functions.ILike(t.Name, pat) || EF.Functions.ILike(t.Department, pat));
+        }
+        var list = await query.OrderBy(t => t.Name).ThenBy(t => t.Id).ToPageAsync(page, pageSize, Response);
+        return Ok(list.Select(MapMyTest).ToList());
+    }
+
+    /// <summary>Adds a test (201). It waits for AVMLabs pricing (LabPrice stays null until Admin sets it).</summary>
     [HttpPost("my-tests")]
+    [ProducesResponseType(typeof(TestForOutlabDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<TestForOutlabDto>> AddMyTest([FromBody] TestOutlabUpsertRequest req)
     {
-        // LabPrice stays NULL until Admin approves and sets the Lab price.
         var t = new LabTest
         {
             Id = $"t{Guid.NewGuid():N}"[..10], OutlabId = CurrentOutlabId, Name = req.Name.Trim(),
             Department = req.Department.Trim(), SampleAndStorage = req.SampleAndStorage.Trim(),
-            TatDays = req.TatDays, OutlabRate = req.OutlabRate, LabPrice = null, IsActive = true
+            TatDays = req.TatDays, OutlabRate = req.OutlabRate, LabPrice = null, OutlabActive = true, AdminActive = true
         };
+        t.RecomputeIsActive();
         _db.LabTests.Add(t);
         await _db.SaveChangesAsync();
-        return Ok(new TestForOutlabDto(t.Id, t.Name, t.Department, t.SampleAndStorage, t.SacCode, t.GstRate, t.TatDays, t.OutlabRate, false, t.IsActive));
+        await Audit("CREATE_OUTLAB_TEST", "LabTest", t.Id, after: Snapshot(t));
+        return Created($"/api/outlab/my-tests/{t.Id}", MapMyTest(t));
     }
 
+    /// <summary>
+    /// Updates an own test. BC-07: when a priced test changes name, department, sample/storage or rate, it goes back to
+    /// "Waiting for AVMLabs review" and is not orderable until Admin approves. The lab price is never changed here.
+    /// </summary>
     [HttpPut("my-tests/{id}")]
-    public async Task<IActionResult> UpdateMyTest(string id, [FromBody] TestOutlabUpsertRequest req)
+    [ProducesResponseType(typeof(TestForOutlabDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TestForOutlabDto>> UpdateMyTest(string id, [FromBody] TestOutlabUpsertRequest req)
     {
         var t = await _db.LabTests.FirstOrDefaultAsync(x => x.Id == id && x.OutlabId == CurrentOutlabId);
         if (t == null) return NotFound();
-        t.Name = req.Name.Trim(); t.Department = req.Department.Trim();
-        t.SampleAndStorage = req.SampleAndStorage.Trim(); t.TatDays = req.TatDays;
+        var before = Snapshot(t);
+        var name = req.Name.Trim();
+        var dept = req.Department.Trim();
+        var sampleText = req.SampleAndStorage.Trim();
+        var needsReview = t.LabPrice.HasValue &&
+                          (t.Name != name || t.Department != dept || t.SampleAndStorage != sampleText || t.OutlabRate != req.OutlabRate);
+        t.Name = name; t.Department = dept; t.SampleAndStorage = sampleText; t.TatDays = req.TatDays;
         t.OutlabRate = req.OutlabRate; t.UpdatedAtUtc = DateTime.UtcNow;
-        // Intentionally keeps existing LabPrice until Admin updates it.
+        if (needsReview)
+        {
+            t.AwaitingReview = true;
+            t.ReviewRequestedAtUtc = DateTime.UtcNow;
+        }
+        t.RecomputeIsActive();
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(CurrentUserId, UserRoles.Outlab, "UPDATE_OUTLAB_TEST", "LabTest", id, $"OutlabRate={t.OutlabRate}", HttpContext.Connection.RemoteIpAddress?.ToString());
-        return NoContent();
+        await Audit("UPDATE_OUTLAB_TEST", "LabTest", id, needsReview ? "AwaitingReview=true" : null, before: before, after: Snapshot(t));
+        return Ok(MapMyTest(t));
     }
 
+    /// <summary>The outlab's own on/off switch (Admin has a separate switch; live = both on). Returns { id, isActive }.</summary>
     [HttpPatch("my-tests/{id}/toggle")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ToggleMyTest(string id)
     {
         var t = await _db.LabTests.FirstOrDefaultAsync(x => x.Id == id && x.OutlabId == CurrentOutlabId);
         if (t == null) return NotFound();
         if (!t.LabPrice.HasValue) return BadRequest(new { message = "Tests awaiting Admin pricing cannot be toggled." });
-        t.IsActive = !t.IsActive;
+        var before = Snapshot(t);
+        t.OutlabActive = !t.OutlabActive;
+        t.UpdatedAtUtc = DateTime.UtcNow;
+        t.RecomputeIsActive();
         await _db.SaveChangesAsync();
-        return Ok(new { t.Id, t.IsActive });
+        await Audit("TOGGLE_OUTLAB_TEST", "LabTest", id, $"OutlabActive={t.OutlabActive}", before: before, after: Snapshot(t));
+        return Ok(new { t.Id, IsActive = t.OutlabActive, IsLive = t.IsActive && t.LabPrice.HasValue });
     }
 
-    /// <summary>CSV import of the outlab's tests (uploads rate limit); imported tests await Admin pricing.</summary>
+    /// <summary>Empty CSV template for the outlab test import (header row only).</summary>
+    [HttpGet("templates/tests.csv")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK, "text/csv")]
+    public IActionResult TestsTemplate() =>
+        File(TaxAndCsvHelpers.BuildCsvBytes(new[] { new object?[] { "Test name", "Department", "Sample and storage", "TAT days", "Outlab rate" } }),
+            "text/csv; charset=utf-8", "vmart-my-tests-template.csv");
+
+    /// <summary>CSV import of the outlab's tests (max 5,000 rows, 10 MB, per-row errors). Imported tests await Admin pricing.</summary>
     [HttpPost("my-tests/import")]
     [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [ProducesResponseType(typeof(ImportResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(5_000_000)]
+    [RequestSizeLimit(UploadLimits.MaxRequestBytes)]
     public async Task<ActionResult<ImportResultDto>> ImportMyTests(IFormFile? file)
     {
-        if (file == null || file.Length == 0) return BadRequest(new { message = "CSV file is required." });
-        using var sr = new StreamReader(file.OpenReadStream());
-        var rows = TaxAndCsvHelpers.ParseCsv(await sr.ReadToEndAsync()).Skip(1).Where(r => r.Any(c => !string.IsNullOrWhiteSpace(c))).ToList();
-        int ok = 0, skip = 0;
-        foreach (var rawRow in rows)
+        var (rows, error) = await CsvImportSession.ReadAsync(file);
+        if (rows == null) return BadRequest(new { message = error });
+        var session = new CsvImportSession();
+        var added = new List<LabTest>();
+        foreach (var (rowNo, rawRow) in rows)
         {
-            var r = rawRow.Select(c => c.Trim().TrimStart('\'')).ToList();
-            if (r.Count < 5 || string.IsNullOrWhiteSpace(r[0]) || !int.TryParse(r[3], out var days) || days <= 0 || !decimal.TryParse(r[4], out var cost) || cost < 0)
-            { skip++; continue; }
-            _db.LabTests.Add(new LabTest
+            var r = session.Clean(rowNo, rawRow, 5, new[] { 200, 100, 300, 5, 20 });
+            if (r == null) continue;
+            if (string.IsNullOrWhiteSpace(r[0])) { session.Skip(rowNo, "Test name is required."); continue; }
+            if (string.IsNullOrWhiteSpace(r[1]) || string.IsNullOrWhiteSpace(r[2])) { session.Skip(rowNo, "Department and sample/storage are required."); continue; }
+            if (!int.TryParse(r[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) || days is < 1 or > 180)
+            { session.Skip(rowNo, "TAT days must be a whole number from 1 to 180."); continue; }
+            if (!decimal.TryParse(r[4], System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var cost) || cost < 0 || cost > 10000000)
+            { session.Skip(rowNo, "Rate must be a number from 0 to 10,000,000."); continue; }
+            var t = new LabTest
             {
                 Id = $"t{Guid.NewGuid():N}"[..10], OutlabId = CurrentOutlabId, Name = r[0], Department = r[1],
-                SampleAndStorage = r[2], TatDays = days, OutlabRate = cost, LabPrice = null, IsActive = true
-            });
-            ok++;
+                SampleAndStorage = r[2], TatDays = days, OutlabRate = cost, LabPrice = null, OutlabActive = true, AdminActive = true
+            };
+            t.RecomputeIsActive();
+            _db.LabTests.Add(t);
+            added.Add(t);
         }
         await _db.SaveChangesAsync();
-        return Ok(new ImportResultDto(ok, skip, $"{ok} imported (awaiting Admin pricing), {skip} skipped."));
+        await Audit("IMPORT_OUTLAB_TESTS", "Outlab", CurrentOutlabId, $"Rows={rows.Count};Imported={added.Count};Skipped={session.Skipped}",
+            added.Select(t => t.Id).ToList(), after: added.Select(Snapshot).ToList());
+        return Ok(session.Result(added.Count, added.Count > 0 ? "Imported tests wait for AVMLabs pricing." : null));
     }
 
+    /// <summary>Filters run in SQL; dates are IST calendar days (FO-13).</summary>
     private async Task<List<TestSampleForOutlabDto>> QueryMySamplesAsync(string? q, int? status, DateTime? from, DateTime? to)
     {
-        var labs = await _db.Labs.ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
-        var samples = await MyReleasedSamples().ToListAsync();
-        var orderIds = samples.Select(s => s.OrderId).Distinct().ToList();
-        var orders = await _db.TestOrders.Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id);
-
-        var rows = samples.Where(s => orders.ContainsKey(s.OrderId)).Select(s =>
+        var query = from s in MyReleasedSamples().AsNoTracking()
+                    join o in _db.TestOrders.AsNoTracking() on s.OrderId equals o.Id
+                    select new { s, o };
+        if (status.HasValue) query = query.Where(x => x.s.Status == status.Value);
+        if (from.HasValue)
         {
-            var o = orders[s.OrderId];
-            return new TestSampleForOutlabDto(
-                s.SampleId, o.Id, o.OrderedAtUtc,
-                o.PatientName, o.PatientAge, o.PatientSex, o.PatientPhone,
-                o.SampleReference, o.ReferringDoctor,
-                s.TestName, s.SampleAndStorage, s.SacCode, s.GstRate, labs.GetValueOrDefault(o.LabId, ""),
-                s.OutlabRate, s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(s.Status),
-                s.RejectionReason, s.ResultSummary,
-                !string.IsNullOrEmpty(s.ReportStorageKey) || !string.IsNullOrEmpty(s.ResultSummary)
-            );
-        }).OrderByDescending(r => r.OrderedAtUtc).ToList();
-
-        if (status.HasValue) rows = rows.Where(r => r.Status == status.Value).ToList();
-        if (from.HasValue) rows = rows.Where(r => r.OrderedAtUtc.Date >= from.Value.Date).ToList();
-        if (to.HasValue) rows = rows.Where(r => r.OrderedAtUtc.Date <= to.Value.Date).ToList();
+            var f = DateTime.SpecifyKind(from.Value.Date, DateTimeKind.Utc) - Ist;
+            query = query.Where(x => x.o.OrderedAtUtc >= f);
+        }
+        if (to.HasValue)
+        {
+            var t = DateTime.SpecifyKind(to.Value.Date.AddDays(1), DateTimeKind.Utc) - Ist;
+            query = query.Where(x => x.o.OrderedAtUtc < t);
+        }
         if (!string.IsNullOrWhiteSpace(q))
-            rows = rows.Where(r => (r.PatientName + " " + r.SampleId + " " + r.TestName + " " + r.SampleReference).Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-
-        return rows;
+        {
+            var pat = Paging.Contains(q);
+            query = query.Where(x => EF.Functions.ILike(x.o.PatientName, pat) || EF.Functions.ILike(x.s.SampleId, pat) || EF.Functions.ILike(x.s.TestName, pat)
+                                     || EF.Functions.ILike(x.o.SampleReference, pat) || EF.Functions.ILike(x.o.Id, pat));
+        }
+        var list = await query.OrderByDescending(x => x.o.OrderedAtUtc).ThenBy(x => x.s.SampleId).Take(MaxExportRows + 1).ToListAsync();
+        var labIds = list.Select(x => x.o.LabId).Distinct().ToList();
+        var labs = await _db.Labs.AsNoTracking().Where(l => labIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
+        return list.Select(x => new TestSampleForOutlabDto(
+            x.s.SampleId, x.o.Id, x.o.OrderedAtUtc,
+            x.o.PatientName, x.o.PatientAge, x.o.PatientSex, x.o.PatientPhone,
+            x.o.SampleReference, x.o.ReferringDoctor,
+            x.s.TestName, x.s.SampleAndStorage, x.s.SacCode, x.s.GstRate, labs.GetValueOrDefault(x.o.LabId, ""),
+            x.s.OutlabRate, x.s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(x.s.Status),
+            x.s.RejectionReason, x.s.ResultSummary,
+            !string.IsNullOrEmpty(x.s.ReportStorageKey)
+        )).ToList();
     }
 }

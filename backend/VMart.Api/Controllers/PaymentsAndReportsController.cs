@@ -382,13 +382,15 @@ public class ReportsController : ControllerBase
             !await _db.Outlabs.AnyAsync(o => o.Id == user.OutlabId && o.IsActive))
             return Unauthorized(new { message = "Outlab account is deactivated." });
 
-        var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == check.SampleId && s.Status == 4);
+        if (user.Role != check.UserRole) return Unauthorized(new { message = "Report link is invalid or expired." });
+
+        var sample = await _db.TestSamples.FirstOrDefaultAsync(s => s.SampleId == check.SampleId && s.Status == VMartConstants.SampleStatusReportReady);
         if (sample == null) return NotFound();
 
         // Defense-in-depth: re-verify current DB ownership of the sample
         if (user.Role == UserRoles.Lab)
         {
-            var ownsOrder = await _db.TestOrders.AnyAsync(o => o.Id == sample.OrderId && o.LabId == user.LabId);
+            var ownsOrder = await _db.TestOrders.AnyAsync(o => o.Id == sample.OrderId && o.LabId == user.LabId && o.CancelledAtUtc == null);
             if (!ownsOrder) return Forbid();
         }
         else if (user.Role == UserRoles.Outlab)
@@ -400,9 +402,26 @@ public class ReportsController : ControllerBase
             if (!released) return NotFound();
         }
 
-        Response.Headers["Cache-Control"] = "no-store";
+        // BC-21: each link works once. The token hash is stored; a second use hits the primary key and is refused.
+        var tokenHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+        _db.ReportLinkUses.Add(new ReportLinkUse { TokenHash = tokenHash, SampleId = sample.SampleId, UserId = user.Id, ExpiresAtUtc = check.ExpiresAtUtc });
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return Unauthorized(new { message = "This report link was already used. Open the report again from VMart to get a new link." });
+        }
+        // Housekeeping: consumed links are useless after expiry.
+        var cutoff = DateTime.UtcNow.AddDays(-1);
+        await _db.ReportLinkUses.Where(u => u.ExpiresAtUtc < cutoff).ExecuteDeleteAsync();
 
-        await _audit.LogAsync(check.UserId, check.UserRole, "DOWNLOAD_REPORT", "TestSample", sample.SampleId, sample.ReportFileName ?? "Summary", HttpContext.Connection.RemoteIpAddress?.ToString());
+        Response.Headers["Cache-Control"] = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+        await _audit.LogAsync(new AuditEntry(check.UserId, check.UserRole, "DOWNLOAD_REPORT", "TestSample", sample.SampleId,
+            $"Version={sample.ReportVersion};File={sample.ReportFileName ?? "Summary"}", new[] { sample.SampleId, sample.OrderId }));
 
         if (!string.IsNullOrEmpty(sample.ReportStorageKey))
         {
