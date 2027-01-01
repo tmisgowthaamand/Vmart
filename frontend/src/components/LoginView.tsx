@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   GENERIC_AUTH_ERROR,
   PASSWORD_MIN_LENGTH,
@@ -121,21 +121,6 @@ type Step = "login" | "otp" | "forgot" | "reset";
 /** Sign-in method when the API's loginMode is PasswordOrOtp. */
 type Method = "password" | "otp";
 
-const METHOD_ORDER: { key: Method; label: string; helper: string; icon: React.ReactNode }[] = [
-  {
-    key: "password",
-    label: "Password",
-    helper: "Sign in with your User ID and password",
-    icon: <Lock className="h-[16px] w-[16px] shrink-0" />,
-  },
-  {
-    key: "otp",
-    label: "OTP",
-    helper: "Get a one-time code by SMS on your registered mobile number",
-    icon: <Smartphone className="h-[16px] w-[16px] shrink-0" />,
-  },
-];
-
 const INPUT_CLASS = `h-[42px] w-full min-w-0 rounded-[8px] border border-[#7F8BA3] bg-white pl-10 pr-4 text-[14px] text-[#0C1B42] placeholder:text-[#6B7287] transition xl:h-[44px] ${FOCUS_RING}`;
 const OTP_CLASS = `h-[42px] w-full rounded-[8px] border border-[#7F8BA3] bg-white px-4 text-[16px] font-semibold tracking-[0.25em] text-[#0C1B42] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#6B7287] transition xl:h-[44px] ${FOCUS_RING}`;
 const LINK_CLASS = `rounded text-[12.5px] font-medium text-[#1E3A6D] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline ${FOCUS_RING}`;
@@ -211,7 +196,6 @@ export function LoginView() {
   const method: Method = separateMethods ? methodChoice : "password";
   // Blocks a new OTP request within 30 s of the last one (the API would answer with a ticket that cannot work).
   const [requestCooldown, setRequestCooldown] = useCountdown();
-  const methodRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -248,6 +232,7 @@ export function LoginView() {
     setConfirmPassword("");
     setErrorMsg("");
     setInfoMsg(info);
+    setMethodChoice("password");
     setStep("login");
   };
 
@@ -258,26 +243,28 @@ export function LoginView() {
     setInfoMsg("");
   };
 
-  const selectMethod = (next: Method) => {
-    if (step !== "login") return;
-    setMethodChoice(next);
-    setPassword("");
+  /** "Sign in with SMS OTP" (PasswordOrOtp mode): sends a code for the typed User ID; the password is not used. */
+  const handleOtpSignIn = async () => {
+    if (loading || step !== "login") return;
+    const trimmedId = userId.trim();
     setErrorMsg("");
+    if (!trimmedId) return setErrorMsg("Please enter your User ID.");
+    if (requestCooldown > 0) return setErrorMsg(`Please wait ${requestCooldown}s before requesting a new code.`);
+    setLoading(true);
     setInfoMsg("");
-  };
-
-  /** Radio-group keyboard support: arrows / Home / End move and select. */
-  const handleMethodKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const last = METHOD_ORDER.length - 1;
-    let next = -1;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = index === last ? 0 : index + 1;
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = index === 0 ? last : index - 1;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = last;
-    if (next < 0) return;
-    e.preventDefault();
-    selectMethod(METHOD_ORDER[next].key);
-    methodRefs.current[next]?.focus();
+    const res = await requestLoginOtp(trimmedId, role);
+    setLoading(false);
+    if (!res.ok || !res.data) return setErrorMsg(res.error || "Could not send the code. Please try again.");
+    setMethodChoice("otp");
+    setTicket(res.data.mfaTicket);
+    setTicketExpiresAt(new Date(res.data.expiresAtUtc).getTime() || Date.now() + 5 * 60 * 1000);
+    setOtpSentTo(res.data.otpSentTo);
+    setOtpCode("");
+    setPassword("");
+    setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+    setRequestCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+    setInfoMsg(res.data.message);
+    setStep("otp");
   };
 
   const expiredMessage = () =>
@@ -290,25 +277,6 @@ export function LoginView() {
     if (loading) return;
     const trimmedId = userId.trim();
     setErrorMsg("");
-
-    if (step === "login" && method === "otp") {
-      if (!trimmedId) return setErrorMsg("Please enter your User ID.");
-      if (requestCooldown > 0) return setErrorMsg(`Please wait ${requestCooldown}s before requesting a new code.`);
-      setLoading(true);
-      setInfoMsg("");
-      const res = await requestLoginOtp(trimmedId, role);
-      setLoading(false);
-      if (!res.ok || !res.data) return setErrorMsg(res.error || "Could not send the code. Please try again.");
-      setTicket(res.data.mfaTicket);
-      setTicketExpiresAt(new Date(res.data.expiresAtUtc).getTime() || Date.now() + 5 * 60 * 1000);
-      setOtpSentTo(res.data.otpSentTo);
-      setOtpCode("");
-      setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
-      setRequestCooldown(OTP_RESEND_COOLDOWN_SECONDS);
-      setInfoMsg(res.data.message);
-      setStep("otp");
-      return;
-    }
 
     if (step === "login") {
       if (!trimmedId) return setErrorMsg("Please enter your User ID.");
@@ -416,20 +384,14 @@ export function LoginView() {
 
   const submitLabel = loading
     ? step === "login"
-      ? method === "otp"
-        ? "Sending code..."
-        : "Checking..."
+      ? "Checking..."
       : step === "otp"
       ? "Verifying..."
       : step === "forgot"
       ? "Sending code..."
       : "Updating password..."
     : step === "login"
-    ? method === "otp"
-      ? requestCooldown > 0
-        ? `Send OTP (wait ${requestCooldown}s)`
-        : "Send OTP"
-      : separateMethods
+    ? separateMethods
       ? `Sign in as ${activeRole.label}`
       : `Continue as ${activeRole.label}`
     : step === "otp"
@@ -569,47 +531,6 @@ export function LoginView() {
                 <p className="text-center text-[12px] text-[#5F6678] xl:text-[12.5px]">{activeRole.helper}</p>
               </div>
 
-              {/* Sign-in method (PasswordOrOtp mode only) */}
-              {separateMethods && step === "login" && (
-                <div className="flex flex-col gap-1">
-                  <span id="vmart-method-label" className="text-[13px] font-semibold text-[#0C1B42]">
-                    Sign in with
-                  </span>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="vmart-method-label"
-                    className="grid grid-cols-2 gap-1 rounded-[8px] bg-[#F1F2F6] p-[4px]"
-                  >
-                    {METHOD_ORDER.map((item, index) => {
-                      const selected = method === item.key;
-                      return (
-                        <button
-                          key={item.key}
-                          ref={(el) => {
-                            methodRefs.current[index] = el;
-                          }}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          tabIndex={selected ? 0 : -1}
-                          onClick={() => selectMethod(item.key)}
-                          onKeyDown={(e) => handleMethodKeyDown(e, index)}
-                          className={`flex h-[38px] w-full min-w-0 items-center justify-center gap-1 rounded-[6px] px-1 text-[12px] font-semibold transition cursor-pointer sm:gap-2 sm:px-2 sm:text-[13px] xl:h-[40px] xl:text-[13.5px] ${FOCUS_RING} ${
-                            selected ? "bg-[#1E3A6D] text-white shadow-xs" : "bg-transparent text-[#0C1B42] hover:bg-white/70"
-                          }`}
-                        >
-                          {item.icon}
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-center text-[12px] text-[#5F6678] xl:text-[12.5px]">
-                    {METHOD_ORDER.find((m) => m.key === method)?.helper}
-                  </p>
-                </div>
-              )}
-
               {showUserId && (
                 <div className="flex flex-col gap-1">
                   <label htmlFor="vmart-user-id" className="text-[13px] font-semibold text-[#0C1B42]">
@@ -634,7 +555,7 @@ export function LoginView() {
                 </div>
               )}
 
-              {step === "login" && method === "password" && (
+              {step === "login" && (
                 <div className="flex flex-col gap-1">
                   <PasswordField
                     id="vmart-password"
@@ -738,12 +659,24 @@ export function LoginView() {
 
               <button
                 type="submit"
-                disabled={loading || (step === "login" && method === "otp" && requestCooldown > 0)}
+                disabled={loading}
                 className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#1E3A6D] px-5 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-[#162C54] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer xl:h-[48px] xl:text-[15px] ${FOCUS_RING}`}
               >
                 <span>{submitLabel}</span>
                 {!loading && <ArrowRight className="h-[17px] w-[17px]" />}
               </button>
+
+              {separateMethods && step === "login" && (
+                <button
+                  type="button"
+                  disabled={loading || requestCooldown > 0}
+                  onClick={() => void handleOtpSignIn()}
+                  className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#1E3A6D] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
+                >
+                  <Smartphone aria-hidden="true" className="h-[16px] w-[16px]" />
+                  <span>{requestCooldown > 0 ? `Sign in with SMS OTP (wait ${requestCooldown}s)` : "Sign in with SMS OTP"}</span>
+                </button>
+              )}
 
               {step !== "login" && (
                 <button
