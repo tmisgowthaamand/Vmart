@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { VMartProvider, useVMart } from "@/lib/store";
+import { useIsClient } from "@/lib/useIsClient";
 import { AppHeader } from "@/components/AppHeader";
 import { LoginView } from "@/components/LoginView";
 import { AdminPortal } from "@/components/admin/AdminPortal";
@@ -11,11 +12,7 @@ import { Toast } from "@/components/SharedUI";
 
 function VMartAppShell() {
   const { user, activeTab, authReady } = useVMart();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useIsClient();
 
   useEffect(() => {
     if (!mounted) return;

@@ -284,7 +284,7 @@ export function AdminPortal() {
       csvModal.kind === "mat"
         ? await importMaterialsCsv(file)
         : await importTestsCsv(csvModal.outlabId, file, true);
-    if (result) {
+    if (result.ok) {
       setCsvModal({ ...csvModal, open: false });
     }
   };
@@ -4258,12 +4258,15 @@ export function AdminPortal() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const id = saveOutlab(outModal.item?.id || null, outForm);
-            setOutModal({ open: false });
-            if (!outModal.item) {
-              setTestOl(id);
-              setActiveTab("prices");
-            }
+            const isNew = !outModal.item;
+            void saveOutlab(outModal.item?.id || null, outForm).then((res) => {
+              if (!res.ok) return;
+              setOutModal({ open: false });
+              if (isNew && res.data?.id) {
+                setTestOl(res.data.id);
+                setActiveTab("prices");
+              }
+            });
           }}
           className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >

@@ -1435,7 +1435,7 @@ export function OutlabPortal() {
             const file = input?.files?.[0];
             if (!file) return;
             const res = await importTestsCsv(currentOutlab.id, file, false);
-            if (res) setCsvOpen(false);
+            if (res.ok) setCsvOpen(false);
           }}
           className="grid gap-3"
         >

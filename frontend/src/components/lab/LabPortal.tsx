@@ -723,7 +723,7 @@ export function LabPortal() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const createdId = await placeMaterialOrder(poNumber, matPayMode);
+                    const createdId = (await placeMaterialOrder(poNumber, matPayMode)).data?.id;
                     if (createdId) {
                       setPoNumber("");
                       if (matPayMode === "now") {
@@ -1178,7 +1178,7 @@ export function LabPortal() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const createdId = await placeTestOrder(
+                const createdId = (await placeTestOrder(
                   selectedTestIds,
                   {
                     n: patient.n,
@@ -1190,7 +1190,7 @@ export function LabPortal() {
                     ok: patient.ok,
                   },
                   testPayMode
-                );
+                )).data?.id;
                 if (createdId) {
                   setSelectedTestIds([]);
                   setPatient({

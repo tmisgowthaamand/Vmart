@@ -2,6 +2,11 @@ import { Category, UserRole } from "@/types/vmart";
 
 export const VSOFT_LOGO_URL = "https://vsoft-cra.avmlabs.com/logos/avmlabs-logo.svg";
 
+/**
+ * Display defaults only. Invoices, GSTIN and tax split come from the server
+ * (seller details live in Admin Settings). state is used for the cart preview
+ * (CGST+SGST vs IGST) before the server returns its totals.
+ */
 export const SELLER = {
   name: "AVMLabs",
   state: "Telangana",
@@ -9,7 +14,18 @@ export const SELLER = {
   address: "Hyderabad, Telangana",
 };
 
-export const MATERIAL_GST_SLABS = [0, 5, 12, 18, 28];
+/**
+ * Fallback only (FC-07). The live lists come from GET /settings
+ * (store: gstSlabs, serviceGstRates).
+ */
+export const MATERIAL_GST_SLABS = [0, 5, 18, 40];
+export const SERVICE_GST_RATES = [0, 5, 18, 40];
+
+/** Materials at or below this stock count as low stock (FA-03 / FL-12). */
+export const LOW_STOCK_THRESHOLD = 20;
+
+/** Seconds between OTP resends (FC-13). Matches the server cooldown. */
+export const OTP_RESEND_COOLDOWN_SECONDS = 30;
 
 export const CATEGORIES: Category[] = [
   { id: "blood", name: "Blood collection", color: "#a987e0" },
@@ -53,6 +69,7 @@ export const SAMPLE_STATUSES = [
   "Report ready",
 ];
 
+/** Allowed rejection reasons. Anything else must be sent as `${REJECTION_OTHER_PREFIX}<text up to 300>`. */
 export const REJECTION_REASONS = [
   "Haemolysed sample",
   "Insufficient volume",
@@ -60,6 +77,31 @@ export const REJECTION_REASONS = [
   "Temperature not kept",
   "Label does not match",
 ];
+export const REJECTION_OTHER_PREFIX = "Other: ";
+export const REJECTION_OTHER_MAX = 300;
+
+/** Build the rejection reason the API accepts. Returns null when invalid. */
+export function buildRejectionReason(reason: string, otherText?: string): string | null {
+  if (REJECTION_REASONS.includes(reason)) return reason;
+  const text = (otherText ?? reason.replace(/^Other:\s*/i, "")).trim();
+  if (!text || text.length > REJECTION_OTHER_MAX) return null;
+  return `${REJECTION_OTHER_PREFIX}${text}`;
+}
+
+export const OUTLAB_DOCUMENT_TYPES = [
+  { id: "Agreement", label: "Agreement" },
+  { id: "NablCertificate", label: "NABL certificate" },
+  { id: "CapCertificate", label: "CAP certificate" },
+  { id: "Other", label: "Other" },
+] as const;
+
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  Paid: "Paid",
+  Pending: "Payment pending",
+  Due: "Payment due",
+  Expired: "Payment window expired",
+  Cancelled: "Cancelled",
+};
 
 export const INDIAN_STATES = [
   "Andhra Pradesh",

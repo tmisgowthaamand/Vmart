@@ -387,6 +387,8 @@ export function TubeRack({
   selectedCategory?: string;
   onSelectCategory?: (id: string) => void;
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
   if (decorative) {
     return (
       <div className="grid grid-cols-5 gap-2.5 gap-y-3">
@@ -416,8 +418,6 @@ export function TubeRack({
       </div>
     );
   }
-
-  const scrollRef = useRef<HTMLDivElement>(null);
 
   const nudge = (delta: number) => {
     scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" });
@@ -734,6 +734,23 @@ export function Modal({
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Payment status chip for Paid | Pending | Due | Expired | Cancelled (server values). */
+export function PaymentStatusBadge({ status, label }: { status: string; label?: string }) {
+  const tone =
+    status === "Paid"
+      ? "bg-[#ecfdf5] text-[#047857]"
+      : status === "Pending"
+      ? "bg-[#fef9e7] text-[#b45309]"
+      : status === "Cancelled" || status === "Expired"
+      ? "bg-[#f1f2f6] text-[#5F6678]"
+      : "bg-[var(--tint)] text-[var(--bad)]";
+  return (
+    <span className={`inline-block rounded px-2 py-0.5 text-xs font-semibold ${tone}`}>
+      {label || status}
+    </span>
   );
 }
 

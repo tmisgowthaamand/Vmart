@@ -297,7 +297,7 @@ builder.Services.AddCors(opts =>
          .AllowAnyMethod()
          .AllowCredentials()
          // BC-11: paging total and billing warning must be readable by the browser.
-         .WithExposedHeaders("X-Total-Count", "X-VMart-Warning", "Content-Disposition")
+         .WithExposedHeaders("X-Total-Count", "X-Unread-Count", "X-VMart-Warning", "Content-Disposition")
          .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 

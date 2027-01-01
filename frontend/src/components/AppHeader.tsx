@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NAV_ITEMS, ROLES_META } from "@/lib/constants";
+import { PASSWORD_MIN_LENGTH, PASSWORD_POLICY_HINT, checkPasswordLocally } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import { useVMart } from "@/lib/store";
+import { useIsClient } from "@/lib/useIsClient";
 import {
+  Bell,
   Building2,
+  KeyRound,
   ClipboardCheck,
   FileText,
   FlaskConical,
@@ -19,7 +24,7 @@ import {
   ShoppingCart,
   X,
 } from "lucide-react";
-import { BrandLogo } from "./SharedUI";
+import { BrandLogo, Modal } from "./SharedUI";
 
 const TAB_ICONS: Record<string, React.ReactNode> = {
   overview: <LayoutGrid size={17} strokeWidth={1.8} />,
@@ -41,16 +46,15 @@ const TAB_ICONS: Record<string, React.ReactNode> = {
 };
 
 export function AppHeader() {
-  const { user, activeTab, setActiveTab, signOut, getLab, getOutlab, cart, tests } =
+  const { user, activeTab, setActiveTab, signOut, getLab, getOutlab, cart, tests, overview } =
     useVMart();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const mounted = useIsClient();
 
   useEffect(() => {
-    setMounted(true);
     const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
@@ -74,7 +78,9 @@ export function AppHeader() {
   const cartCount = Object.keys(cart).length;
   const waitingPriceCount =
     user.role === "admin"
-      ? tests.filter((t) => t.on && (t.p === null || t.p === undefined)).length
+      ? overview
+        ? (overview.testsAwaitingPrice?.length || 0) + (overview.testsAwaitingReviewCount || 0)
+        : tests.filter((t) => t.p === null || t.p === undefined || t.awaitingReview).length
       : 0;
   const whoText =
     user.role === "admin"
@@ -248,6 +254,24 @@ export function AppHeader() {
                   type="button"
                   onClick={() => {
                     setDrawerOpen(false);
+                    setPwdOpen(true);
+                  }}
+                  style={{
+                    minHeight: 46,
+                    border: "1px solid #CBD2DF",
+                    borderRadius: 8,
+                    color: "#0C1B42",
+                    fontSize: 14,
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 font-semibold hover:bg-[#F7F8FA] cursor-pointer"
+                >
+                  <KeyRound size={16} />
+                  <span>Change password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
                     signOut();
                   }}
                   style={{
@@ -341,6 +365,27 @@ export function AppHeader() {
                   {initials || "VM"}
                 </span>
               </div>
+
+              {user.role === "client" && <NotificationBell />}
+
+              {/* Desktop Change password */}
+              <button
+                type="button"
+                onClick={() => setPwdOpen(true)}
+                aria-label="Change password"
+                title="Change password"
+                style={{
+                  border: "1px solid #CBD2DF",
+                  backgroundColor: "#FFFFFF",
+                  color: "#0C1B42",
+                  borderRadius: 8,
+                  minHeight: 42,
+                  minWidth: 42,
+                }}
+                className="hidden place-items-center transition hover:bg-[#F7F8FA] lg:grid cursor-pointer"
+              >
+                <KeyRound size={16} />
+              </button>
 
               {/* Desktop Sign out */}
               <button
@@ -443,6 +488,211 @@ export function AppHeader() {
         </div>
       </header>
       {drawerPortal}
+      <ChangePasswordModal open={pwdOpen} onClose={() => setPwdOpen(false)} userCode={user.userCode} />
     </>
+  );
+}
+
+/** Lab notification bell: unread badge, list, mark read, click -> test orders (BC-08). */
+function NotificationBell() {
+  const { notifications, unreadCount, loadNotifications, markNotificationRead, markAllNotificationsRead, setActiveTab } =
+    useVMart();
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) void loadNotifications();
+  };
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+        aria-expanded={open}
+        style={{
+          minWidth: 44,
+          minHeight: 44,
+          border: "1px solid #E5E7EC",
+          borderRadius: 10,
+          color: "#0C1B42",
+          backgroundColor: "#FFFFFF",
+        }}
+        className="relative grid place-items-center transition hover:bg-[#F1F2F6] cursor-pointer"
+      >
+        <Bell size={19} />
+        {unreadCount > 0 && (
+          <span
+            style={{ backgroundColor: "#BA8835", color: "#FFFFFF", borderRadius: 999, fontSize: 10.5, padding: "1px 6px" }}
+            className="absolute -right-1.5 -top-1.5 font-bold tabular-nums"
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Notifications"
+          style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EC", borderRadius: 12, width: 320 }}
+          className="absolute right-0 z-40 mt-2 max-w-[86vw] shadow-xl"
+        >
+          <div style={{ borderBottom: "1px solid #E5E7EC" }} className="flex items-center justify-between px-4 py-2.5">
+            <b style={{ color: "#0C1B42", fontSize: 14 }}>Notifications</b>
+            <button
+              type="button"
+              disabled={unreadCount === 0}
+              onClick={() => void markAllNotificationsRead()}
+              className="text-[12.5px] font-semibold text-[#1E3A6D] underline underline-offset-2 disabled:cursor-default disabled:no-underline disabled:opacity-50 cursor-pointer"
+            >
+              Mark all read
+            </button>
+          </div>
+          <div className="max-h-[360px] overflow-y-auto">
+            {notifications.length === 0 ? (
+              <p className="px-4 py-6 text-center text-[13px] text-[#5F6678]">No notifications yet.</p>
+            ) : (
+              notifications.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    if (!n.readAtUtc) void markNotificationRead(n.id);
+                    setOpen(false);
+                    setActiveTab("test-orders");
+                  }}
+                  style={{ borderBottom: "1px solid #F1F2F6" }}
+                  className={`block w-full px-4 py-3 text-left hover:bg-[#F7F8FA] cursor-pointer ${n.readAtUtc ? "" : "bg-[#FAF6EE]"}`}
+                >
+                  <span className="flex items-start gap-2">
+                    {!n.readAtUtc && (
+                      <span aria-label="Unread" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#BA8835]" />
+                    )}
+                    <span className="min-w-0">
+                      <b className="block text-[13.5px] text-[#0C1B42]">{n.title}</b>
+                      <span className="block text-[12.5px] text-[#4F5870]">{n.message}</span>
+                      <span className="block text-[11.5px] text-[#5F6678]">
+                        {formatDateTime(new Date(n.createdAtUtc).getTime())}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** POST /auth/password/change; on success the store clears the session and shows the login page. */
+function ChangePasswordModal({ open, onClose, userCode }: { open: boolean; onClose: () => void; userCode?: string }) {
+  const { changePassword } = useVMart();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const close = () => {
+    setCurrent("");
+    setNext("");
+    setConfirm("");
+    setError("");
+    onClose();
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!current) return setError("Enter your current password.");
+    const policy = checkPasswordLocally(next, userCode);
+    if (policy) return setError(policy);
+    if (next === current) return setError("The new password must be different.");
+    if (next !== confirm) return setError("The two new passwords do not match.");
+    setBusy(true);
+    setError("");
+    const res = await changePassword(current, next);
+    setBusy(false);
+    if (!res.ok) return setError(res.error || "Could not change the password.");
+    close();
+  };
+
+  const fields = [
+    { id: "cp-current", label: "Current password", value: current, set: setCurrent, auto: "current-password" },
+    { id: "cp-new", label: "New password", value: next, set: setNext, auto: "new-password" },
+    { id: "cp-confirm", label: "Confirm new password", value: confirm, set: setConfirm, auto: "new-password" },
+  ];
+
+  return (
+    <Modal open={open} onClose={close} title="Change password">
+      <form onSubmit={submit} noValidate className="grid gap-3">
+        {fields.map((f) => (
+          <label key={f.id} htmlFor={f.id} className="grid gap-1 text-sm font-semibold">
+            {f.label}
+            <input
+              id={f.id}
+              type={show ? "text" : "password"}
+              autoComplete={f.auto}
+              maxLength={128}
+              value={f.value}
+              onChange={(e) => {
+                f.set(e.target.value);
+                setError("");
+              }}
+              placeholder={f.id === "cp-new" ? `At least ${PASSWORD_MIN_LENGTH} characters` : ""}
+              className="min-h-[42px] rounded-lg border border-[var(--line-strong)] bg-white px-3 text-sm font-normal"
+            />
+          </label>
+        ))}
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+          Show passwords
+        </label>
+        <p className="text-xs text-[var(--soft)]">{PASSWORD_POLICY_HINT} You will be signed out after the change.</p>
+        {error && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-[#b3202c]">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={close}
+            className="min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="min-h-[42px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 cursor-pointer"
+          >
+            {busy ? "Changing..." : "Change password"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
