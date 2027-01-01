@@ -19,12 +19,12 @@ export function sampleStatusBadgeClass(status: number): string {
   if (status < 0) return "bg-[#FCECEC] text-[#A82020] border border-[#F5CACA]";
   if (status === STATUS_REPORT_READY) return "bg-[#E7F5EC] text-[#17693A] border border-[#C6E8D2]";
   if (status === STATUS_IN_TESTING) return "bg-[#FFF8E8] text-[#8A5A00] border border-[#F0D99B]";
-  return "bg-[#EEF2FA] text-[#352999] border border-[#D4DAF2]";
+  return "bg-[#EEF2FA] text-[#1E3A6D] border border-[#D4DAF2]";
 }
 
 function sampleSelectToneClass(status: number): string {
   if (status === STATUS_IN_TESTING) return "border-[#F0D99B] bg-[#FFF8E8] text-[#8A5A00]";
-  return "border-[#D4DAF2] bg-[#EEF2FA] text-[#352999]";
+  return "border-[#D4DAF2] bg-[#EEF2FA] text-[#1E3A6D]";
 }
 
 /** FO-09: patient mobile is shown in full only while the sample is being worked on. */
@@ -129,7 +129,7 @@ export function SampleStatusSelect({
           Reject sample
         </option>
       </select>
-      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#352999]" aria-label="Saving" />}
+      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1E3A6D]" aria-label="Saving" />}
     </span>
   );
 }
@@ -155,9 +155,9 @@ export function SampleReportActions({
   const base = card
     ? "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold cursor-pointer transition-colors"
     : "inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer transition-colors";
-  const outline = "border border-[#352999] text-[#352999] hover:bg-[#EEF2FA]";
+  const outline = "border border-[#1E3A6D] text-[#1E3A6D] hover:bg-[#EEF2FA]";
   const muted = "border border-[#E5E7EC] text-[#4F5870] hover:bg-[#F1F2F6]";
-  const primary = "bg-[#352999] text-white hover:bg-[#2B217D]";
+  const primary = "bg-[#1E3A6D] text-white hover:bg-[#162C54]";
 
   if (sample.s < STATUS_RECEIVED) {
     return (

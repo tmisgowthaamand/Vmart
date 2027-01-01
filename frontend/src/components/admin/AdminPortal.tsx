@@ -492,7 +492,7 @@ export function AdminPortal() {
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                 >
                   CSV template
                 </button>
@@ -509,7 +509,7 @@ export function AdminPortal() {
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                 >
                   Import CSV
                 </button>
@@ -518,14 +518,14 @@ export function AdminPortal() {
                   onClick={() => openMaterialForm()}
                   style={{
                     minHeight: 42,
-                    backgroundColor: "#352999",
+                    backgroundColor: "#1E3A6D",
                     color: "#FFFFFF",
                     borderRadius: 8,
                     padding: "0 16px",
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="col-span-2 inline-flex items-center justify-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 sm:col-span-1 cursor-pointer"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 shadow-xs transition hover:bg-[#162C54] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 sm:col-span-1 cursor-pointer"
                 >
                   <Plus size={16} strokeWidth={2.3} />
                   <span>Add material</span>
@@ -563,7 +563,7 @@ export function AdminPortal() {
                     color: "#0C1B42",
                     fontSize: 13.5,
                   }}
-                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BA8835]/40"
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BA8835]/40"
                 />
               </div>
 
@@ -583,7 +583,7 @@ export function AdminPortal() {
                       backgroundColor: "#FFFFFF",
                       padding: "0 10px",
                     }}
-                    className="w-full min-w-0 font-medium focus:border-[#352999] focus:outline-none lg:w-auto lg:min-w-[160px]"
+                    className="w-full min-w-0 font-medium focus:border-[#1E3A6D] focus:outline-none lg:w-auto lg:min-w-[160px]"
                   >
                     <option value="">All categories</option>
                     {CATEGORIES.map((c) => (
@@ -606,7 +606,7 @@ export function AdminPortal() {
                       backgroundColor: "#FFFFFF",
                       padding: "0 10px",
                     }}
-                    className="w-full min-w-0 font-medium focus:border-[#352999] focus:outline-none lg:w-auto lg:min-w-[104px]"
+                    className="w-full min-w-0 font-medium focus:border-[#1E3A6D] focus:outline-none lg:w-auto lg:min-w-[104px]"
                   >
                     <option value="all">All GST</option>
                     {gstFilterOptions.map((g) => (
@@ -630,14 +630,14 @@ export function AdminPortal() {
                     fontSize: 13,
                     fontWeight: 600,
                     backgroundColor:
-                      matStock === "all" ? "#352999" : "#FFFFFF",
+                      matStock === "all" ? "#1E3A6D" : "#FFFFFF",
                     color: matStock === "all" ? "#FFFFFF" : "#0C1B42",
                     border:
                       matStock === "all"
-                        ? "1px solid #352999"
+                        ? "1px solid #1E3A6D"
                         : "1px solid #D0D5DD",
                   }}
-                  className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                 >
                   <span>All</span>
                   <span>{activeItemsCount}</span>
@@ -655,14 +655,14 @@ export function AdminPortal() {
                     fontSize: 13,
                     fontWeight: 600,
                     backgroundColor:
-                      matStock === "low" ? "#352999" : "#FFFFFF",
+                      matStock === "low" ? "#1E3A6D" : "#FFFFFF",
                     color: matStock === "low" ? "#FFFFFF" : "#0C1B42",
                     border:
                       matStock === "low"
-                        ? "1px solid #352999"
+                        ? "1px solid #1E3A6D"
                         : "1px solid #D0D5DD",
                   }}
-                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                 >
                   <span>Low stock</span>
                   <span>{lowStockCount}</span>
@@ -680,14 +680,14 @@ export function AdminPortal() {
                     fontSize: 13,
                     fontWeight: 600,
                     backgroundColor:
-                      matStock === "out" ? "#352999" : "#FFFFFF",
+                      matStock === "out" ? "#1E3A6D" : "#FFFFFF",
                     color: matStock === "out" ? "#FFFFFF" : "#0C1B42",
                     border:
                       matStock === "out"
-                        ? "1px solid #352999"
+                        ? "1px solid #1E3A6D"
                         : "1px solid #D0D5DD",
                   }}
-                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                 >
                   <span>Out of stock</span>
                   <span>{outStockCount}</span>
@@ -726,7 +726,7 @@ export function AdminPortal() {
                     onClick={clearAllFilters}
                     style={{
                       height: 36,
-                      color: "#352999",
+                      color: "#1E3A6D",
                       fontSize: 13,
                       fontWeight: 600,
                       padding: "0 10px",
@@ -779,14 +779,14 @@ export function AdminPortal() {
                         onClick={() => void applyBulkHsn()}
                         style={{
                           height: 34,
-                          backgroundColor: "#352999",
+                          backgroundColor: "#1E3A6D",
                           color: "#FFFFFF",
                           borderRadius: 6,
                           padding: "0 12px",
                           fontSize: 12.5,
                           fontWeight: 600,
                         }}
-                        className="cursor-pointer hover:bg-[#2B217D]"
+                        className="cursor-pointer hover:bg-[#162C54]"
                       >
                         Apply
                       </button>
@@ -798,8 +798,8 @@ export function AdminPortal() {
                       style={{
                         height: 34,
                         backgroundColor: "#FFFFFF",
-                        border: "1px solid #352999",
-                        color: "#352999",
+                        border: "1px solid #1E3A6D",
+                        color: "#1E3A6D",
                         borderRadius: 6,
                         padding: "0 12px",
                         fontSize: 12.5,
@@ -826,13 +826,13 @@ export function AdminPortal() {
                         fontSize: 12.5,
                         fontWeight: 600,
                       }}
-                      className="cursor-pointer hover:border-[#352999] disabled:cursor-not-allowed disabled:opacity-60"
+                      className="cursor-pointer hover:border-[#1E3A6D] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       GST {rate}%
                     </button>
                   ))}
                   {bulkBusy && (
-                    <span role="status" className="text-[12.5px] font-semibold text-[#352999]">
+                    <span role="status" className="text-[12.5px] font-semibold text-[#1E3A6D]">
                       Saving…
                     </span>
                   )}
@@ -845,9 +845,9 @@ export function AdminPortal() {
                       backgroundColor: "#FFFFFF",
                       border:
                         matStock === "hidden"
-                          ? "1px solid #352999"
+                          ? "1px solid #1E3A6D"
                           : "1px solid #E5B8BC",
-                      color: matStock === "hidden" ? "#352999" : "#B3202C",
+                      color: matStock === "hidden" ? "#1E3A6D" : "#B3202C",
                       borderRadius: 6,
                       padding: "0 12px",
                       fontSize: 12.5,
@@ -907,14 +907,14 @@ export function AdminPortal() {
                     style={{
                       minHeight: 40,
                       marginTop: 16,
-                      backgroundColor: "#352999",
+                      backgroundColor: "#1E3A6D",
                       color: "#FFFFFF",
                       borderRadius: 8,
                       padding: "0 18px",
                       fontSize: 13.5,
                       fontWeight: 600,
                     }}
-                    className="cursor-pointer hover:bg-[#2B217D]"
+                    className="cursor-pointer hover:bg-[#162C54]"
                   >
                     Clear filters
                   </button>
@@ -1000,7 +1000,7 @@ export function AdminPortal() {
                                     checked={selected}
                                     onChange={() => toggleSelectOne(m.id)}
                                     aria-label={`Select ${m.n}`}
-                                    className="h-4 w-4 shrink-0 rounded accent-[#352999] cursor-pointer"
+                                    className="h-4 w-4 shrink-0 rounded accent-[#1E3A6D] cursor-pointer"
                                   />
                                   {!m.on ? (
                                     <span style={{ borderRadius: 999, padding: "2px 7px", fontSize: 10, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#5F6678" }} className="whitespace-nowrap">
@@ -1094,9 +1094,9 @@ export function AdminPortal() {
                                       width: 34,
                                       height: 34,
                                       borderRadius: 999,
-                                      border: m.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                      border: m.on ? "1px solid #D5DAE3" : "1px solid #1E3A6D",
                                       backgroundColor: m.on ? "#FFFFFF" : "#EEF2FA",
-                                      color: m.on ? "#0C1B42" : "#352999",
+                                      color: m.on ? "#0C1B42" : "#1E3A6D",
                                     }}
                                     className="grid place-items-center cursor-pointer"
                                   >
@@ -1133,7 +1133,7 @@ export function AdminPortal() {
                     }}
                   >
                     <thead className="sticky top-0 z-10">
-                      <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                      <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                         <th
                           style={{
                             width: 48,
@@ -1353,7 +1353,7 @@ export function AdminPortal() {
                                         checked={selected}
                                         onChange={() => toggleSelectOne(m.id)}
                                         aria-label={`Select ${m.n}`}
-                                        className="h-4 w-4 rounded accent-[#352999] cursor-pointer"
+                                        className="h-4 w-4 rounded accent-[#1E3A6D] cursor-pointer"
                                       />
                                     </td>
                                     <td
@@ -1406,7 +1406,7 @@ export function AdminPortal() {
                                               color: "#5F6678",
                                               backgroundColor: "#FAFAF8",
                                             }}
-                                            className="grid shrink-0 place-items-center transition hover:border-[#352999] hover:text-[#352999] cursor-pointer"
+                                            className="grid shrink-0 place-items-center transition hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
                                           >
                                             <Plus size={16} />
                                           </button>
@@ -1426,7 +1426,7 @@ export function AdminPortal() {
                                             <span
                                               style={{
                                                 backgroundColor: "#EEF2FA",
-                                                color: "#352999",
+                                                color: "#1E3A6D",
                                                 borderRadius: 6,
                                                 padding: "2px 8px",
                                                 fontSize: 11.5,
@@ -1594,7 +1594,7 @@ export function AdminPortal() {
                                             backgroundColor: "#FFFFFF",
                                             color: "#0C1B42",
                                           }}
-                                          className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                          className="grid place-items-center transition hover:border-[#1E3A6D] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                                         >
                                           <Pencil size={16} />
                                         </button>
@@ -1610,16 +1610,16 @@ export function AdminPortal() {
                                             borderRadius: 999,
                                             border: m.on
                                               ? "1px solid #D5DAE3"
-                                              : "1px solid #352999",
+                                              : "1px solid #1E3A6D",
                                             backgroundColor: m.on
                                               ? "#FFFFFF"
                                               : "#EEF2FA",
-                                            color: m.on ? "#0C1B42" : "#352999",
+                                            color: m.on ? "#0C1B42" : "#1E3A6D",
                                           }}
                                           className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
                                             m.on
                                               ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
-                                              : "hover:bg-[#352999] hover:text-white"
+                                              : "hover:bg-[#1E3A6D] hover:text-white"
                                           }`}
                                         >
                                           {m.on ? (
@@ -1837,7 +1837,7 @@ export function AdminPortal() {
                   fontSize: 13.5,
                   fontWeight: 600,
                 }}
-                className="inline-flex items-center gap-2 transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
+                className="inline-flex items-center gap-2 transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer"
               >
                 <Download size={15} />
                 <span>Export CSV</span>
@@ -1875,7 +1875,7 @@ export function AdminPortal() {
                       color: "#0C1B42",
                       fontSize: 13.5,
                     }}
-                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                   />
                 </div>
                 <select
@@ -1891,7 +1891,7 @@ export function AdminPortal() {
                     backgroundColor: "#FFFFFF",
                     padding: "0 10px",
                   }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All labs</option>
                   {labs.map((l) => (
@@ -1915,7 +1915,7 @@ export function AdminPortal() {
                     backgroundColor: "#FFFFFF",
                     padding: "0 10px",
                   }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="all">All payments</option>
                   <option value="due">Payment due</option>
@@ -1935,7 +1935,7 @@ export function AdminPortal() {
                     fontSize: 13,
                     padding: "0 10px",
                   }}
-                  className="bg-white focus:border-[#352999] focus:outline-none"
+                  className="bg-white focus:border-[#1E3A6D] focus:outline-none"
                 />
                 <input
                   type="date"
@@ -1951,7 +1951,7 @@ export function AdminPortal() {
                     fontSize: 13,
                     padding: "0 10px",
                   }}
-                  className="bg-white focus:border-[#352999] focus:outline-none"
+                  className="bg-white focus:border-[#1E3A6D] focus:outline-none"
                 />
               </div>
 
@@ -1975,13 +1975,13 @@ export function AdminPortal() {
                         padding: "0 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        backgroundColor: active ? "#1E3A6D" : "#FFFFFF",
                         color: active ? "#FFFFFF" : "#0C1B42",
                         border: active
-                          ? "1px solid #352999"
+                          ? "1px solid #1E3A6D"
                           : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -1994,7 +1994,7 @@ export function AdminPortal() {
                     onClick={clearMoFilters}
                     style={{
                       height: 36,
-                      color: "#352999",
+                      color: "#1E3A6D",
                       fontSize: 13,
                       fontWeight: 600,
                       padding: "0 10px",
@@ -2035,14 +2035,14 @@ export function AdminPortal() {
                     style={{
                       minHeight: 40,
                       marginTop: 16,
-                      backgroundColor: "#352999",
+                      backgroundColor: "#1E3A6D",
                       color: "#FFFFFF",
                       borderRadius: 8,
                       padding: "0 18px",
                       fontSize: 13.5,
                       fontWeight: 600,
                     }}
-                    className="cursor-pointer hover:bg-[#2B217D]"
+                    className="cursor-pointer hover:bg-[#162C54]"
                   >
                     Clear filters
                   </button>
@@ -2067,7 +2067,7 @@ export function AdminPortal() {
                     }}
                   >
                     <thead>
-                      <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                      <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                         <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left", width: 120 }}>
                           Order
                         </th>
@@ -2170,7 +2170,7 @@ export function AdminPortal() {
                                   <button
                                     type="button"
                                     onClick={() => void openRecordPayment(o)}
-                                    className="text-[12px] font-semibold text-[#352999] underline underline-offset-2 cursor-pointer"
+                                    className="text-[12px] font-semibold text-[#1E3A6D] underline underline-offset-2 cursor-pointer"
                                   >
                                     Record payment
                                   </button>
@@ -2220,12 +2220,12 @@ export function AdminPortal() {
                                         height: 36,
                                         width: "100%",
                                         borderRadius: 8,
-                                        backgroundColor: "#352999",
+                                        backgroundColor: "#1E3A6D",
                                         color: "#FFFFFF",
                                         fontSize: 12.5,
                                         fontWeight: 600,
                                       }}
-                                      className="px-2 transition hover:bg-[#2B217D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
+                                      className="px-2 transition hover:bg-[#162C54] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
                                     >
                                       {isBusy(`adv:${o.id}`) ? "Saving…" : nextLabel}
                                     </button>
@@ -2241,9 +2241,9 @@ export function AdminPortal() {
                                     height: 36,
                                     width: 60,
                                     borderRadius: 8,
-                                    border: "1px solid #352999",
+                                    border: "1px solid #1E3A6D",
                                     backgroundColor: "#FFFFFF",
-                                    color: "#352999",
+                                    color: "#1E3A6D",
                                     fontSize: 12.5,
                                     fontWeight: 600,
                                   }}
@@ -2267,7 +2267,7 @@ export function AdminPortal() {
                                       fontSize: 12.5,
                                       fontWeight: 600,
                                     }}
-                                    className="transition hover:border-[#352999] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                                    className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60"
                                   >
                                     {isBusy(`inv:${o.id}`) ? "…" : "Invoice"}
                                   </button>
@@ -2378,7 +2378,7 @@ export function AdminPortal() {
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
+                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer"
                 >
                   CSV template
                 </button>
@@ -2395,7 +2395,7 @@ export function AdminPortal() {
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer"
+                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer"
                 >
                   Import CSV
                 </button>
@@ -2404,14 +2404,14 @@ export function AdminPortal() {
                   onClick={() => openTestForm()}
                   style={{
                     minHeight: 40,
-                    backgroundColor: "#352999",
+                    backgroundColor: "#1E3A6D",
                     color: "#FFFFFF",
                     borderRadius: 8,
                     padding: "0 16px",
                     fontSize: 13.5,
                     fontWeight: 600,
                   }}
-                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#162C54] cursor-pointer"
                 >
                   <Plus size={16} strokeWidth={2.3} />
                   <span>Add test/service</span>
@@ -2448,7 +2448,7 @@ export function AdminPortal() {
                     color: "#0C1B42",
                     fontSize: 13.5,
                   }}
-                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2465,7 +2465,7 @@ export function AdminPortal() {
                     backgroundColor: "#FFFFFF",
                     padding: "0 12px",
                   }}
-                  className="min-w-[190px] font-medium focus:border-[#352999] focus:outline-none"
+                  className="min-w-[190px] font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All outlabs</option>
                   {outs.map((o) => (
@@ -2481,7 +2481,7 @@ export function AdminPortal() {
                     padding: "0 13px",
                     fontSize: 13,
                     fontWeight: 600,
-                    backgroundColor: "#352999",
+                    backgroundColor: "#1E3A6D",
                     color: "#FFFFFF",
                   }}
                   className="inline-flex items-center gap-1.5 tabular-nums"
@@ -2557,7 +2557,7 @@ export function AdminPortal() {
                       setTestQ("");
                       setTestOl("");
                     }}
-                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    style={{ height: 36, color: "#1E3A6D", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
                     className="rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
                     Clear filters
@@ -2579,7 +2579,7 @@ export function AdminPortal() {
               <div className="overflow-x-auto">
                 <table style={{ width: "100%", minWidth: 960, borderCollapse: "collapse" }}>
                   <thead>
-                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                    <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                       <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right", whiteSpace: "nowrap" }}>Report in</th>
@@ -2647,8 +2647,8 @@ export function AdminPortal() {
                                   <button
                                     type="button"
                                     onClick={() => setPriceTarget({ test: t, mode: t.p == null ? "price" : "approve" })}
-                                    style={{ height: 38, borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
-                                    className="whitespace-nowrap transition hover:bg-[#2B217D] cursor-pointer"
+                                    style={{ height: 38, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                    className="whitespace-nowrap transition hover:bg-[#162C54] cursor-pointer"
                                   >
                                     {t.p == null ? "Set price" : "Review"}
                                   </button>
@@ -2666,7 +2666,7 @@ export function AdminPortal() {
                                     backgroundColor: "#FFFFFF",
                                     color: "#0C1B42",
                                   }}
-                                  className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                  className="grid place-items-center transition hover:border-[#1E3A6D] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                                 >
                                   <Pencil size={16} />
                                 </button>
@@ -2680,14 +2680,14 @@ export function AdminPortal() {
                                     width: 40,
                                     height: 40,
                                     borderRadius: 999,
-                                    border: on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                    border: on ? "1px solid #D5DAE3" : "1px solid #1E3A6D",
                                     backgroundColor: on ? "#FFFFFF" : "#EEF2FA",
-                                    color: on ? "#0C1B42" : "#352999",
+                                    color: on ? "#0C1B42" : "#1E3A6D",
                                   }}
                                   className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
                                     on
                                       ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
-                                      : "hover:bg-[#352999] hover:text-white"
+                                      : "hover:bg-[#1E3A6D] hover:text-white"
                                   }`}
                                 >
                                   {on ? <CircleMinus size={16} /> : <Eye size={16} />}
@@ -2784,7 +2784,7 @@ export function AdminPortal() {
                     placeholder="Sample, lab, outlab or test"
                     aria-label="Search test/service orders"
                     style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
-                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                    className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                   />
                 </div>
                 <select
@@ -2792,7 +2792,7 @@ export function AdminPortal() {
                   onChange={(e) => setToSt(e.target.value)}
                   aria-label="Filter by sample status"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All statuses</option>
                   <option value="in-progress">In progress (not ready)</option>
@@ -2825,11 +2825,11 @@ export function AdminPortal() {
                         padding: "0 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        backgroundColor: active ? "#1E3A6D" : "#FFFFFF",
                         color: active ? "#FFFFFF" : "#0C1B42",
-                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                        border: active ? "1px solid #1E3A6D" : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex shrink-0 items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -2843,7 +2843,7 @@ export function AdminPortal() {
                       setToQ("");
                       setToSt("");
                     }}
-                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    style={{ height: 36, color: "#1E3A6D", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
                     className="ml-auto rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
                     Clear filters
@@ -2865,7 +2865,7 @@ export function AdminPortal() {
               <div className="overflow-x-auto">
                 <table style={{ width: "100%", minWidth: 1240, borderCollapse: "collapse" }}>
                   <thead>
-                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                    <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                       <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Sample</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Lab</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Test/service</th>
@@ -2948,7 +2948,7 @@ export function AdminPortal() {
                                       ? "#B3202C"
                                       : sample.s === 4
                                       ? "#1B7A43"
-                                      : "#352999",
+                                      : "#1E3A6D",
                                 }}
                                 className="whitespace-nowrap"
                               >
@@ -2968,7 +2968,7 @@ export function AdminPortal() {
                                     type="button"
                                     disabled={isBusy(`pay:${order.id}`)}
                                     onClick={() => void openRecordPayment(order)}
-                                    className="text-[12px] font-semibold text-[#352999] underline underline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                                    className="text-[12px] font-semibold text-[#1E3A6D] underline underline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60"
                                   >
                                     Record payment
                                   </button>
@@ -2981,7 +2981,7 @@ export function AdminPortal() {
                                   type="button"
                                   onClick={() => setViewOrder(order)}
                                   aria-label={`View order ${order.id}`}
-                                  style={{ height: 36, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600, padding: "0 10px" }}
+                                  style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", backgroundColor: "#FFFFFF", color: "#1E3A6D", fontSize: 12.5, fontWeight: 600, padding: "0 10px" }}
                                   className="transition hover:bg-[#EEF2FA] cursor-pointer"
                                 >
                                   View
@@ -2992,7 +2992,7 @@ export function AdminPortal() {
                                   onClick={() => void downloadInvoice(order)}
                                   aria-label={`Download invoice for ${order.id}`}
                                   style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", backgroundColor: "#FFFFFF", color: "#0C1B42", fontSize: 12.5, fontWeight: 600, padding: "0 10px" }}
-                                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                                 >
                                   Invoice
                                 </button>
@@ -3003,7 +3003,7 @@ export function AdminPortal() {
                                     onClick={() => void withBusy(`rep:${sample.sid}`, () => downloadReport(sample.sid))}
                                     aria-label={`Download report for ${sample.sid}`}
                                     style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", backgroundColor: "#FFFFFF", color: "#0C1B42", fontSize: 12.5, fontWeight: 600, padding: "0 10px" }}
-                                    className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                                    className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                                   >
                                     Report
                                   </button>
@@ -3054,15 +3054,15 @@ export function AdminPortal() {
                   disabled={syncBusy}
                   onClick={() => void handleSyncClientMaster()}
                   style={{ minHeight: 40, border: "1px solid #D5DAE3", backgroundColor: "#FFFFFF", color: "#0C1B42", borderRadius: 8, padding: "0 14px", fontSize: 13.5, fontWeight: 600 }}
-                  className="transition hover:border-[#352999] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                  className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                 >
                   {syncBusy ? "Syncing…" : "Sync B2B clients"}
                 </button>
                 <button
                   type="button"
                   onClick={() => openLabForm()}
-                  style={{ minHeight: 40, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
-                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
+                  style={{ minHeight: 40, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+                  className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#162C54] cursor-pointer"
                 >
                   <Plus size={16} strokeWidth={2.3} />
                   <span>Add lab</span>
@@ -3122,7 +3122,7 @@ export function AdminPortal() {
                   placeholder="Name, city or code"
                   aria-label="Search labs by name, city, or code"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5 }}
-                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#352999] focus:outline-none"
+                  className="w-full min-w-0 bg-white pl-9 pr-3 placeholder:text-[#5F6678] focus:border-[#1E3A6D] focus:outline-none"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -3131,7 +3131,7 @@ export function AdminPortal() {
                   onChange={(e) => setLabSrc(e.target.value)}
                   aria-label="Filter labs by source"
                   style={{ height: 40, border: "1px solid #D0D5DD", borderRadius: 8, color: "#0C1B42", fontSize: 13.5, backgroundColor: "#FFFFFF", padding: "0 12px" }}
-                  className="font-medium focus:border-[#352999] focus:outline-none"
+                  className="font-medium focus:border-[#1E3A6D] focus:outline-none"
                 >
                   <option value="">All labs</option>
                   <option value="b2b">AVMLabs B2B clients</option>
@@ -3155,11 +3155,11 @@ export function AdminPortal() {
                         padding: "0 14px",
                         fontSize: 13,
                         fontWeight: 600,
-                        backgroundColor: active ? "#352999" : "#FFFFFF",
+                        backgroundColor: active ? "#1E3A6D" : "#FFFFFF",
                         color: active ? "#FFFFFF" : "#0C1B42",
-                        border: active ? "1px solid #352999" : "1px solid #D0D5DD",
+                        border: active ? "1px solid #1E3A6D" : "1px solid #D0D5DD",
                       }}
-                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#352999] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 tabular-nums transition hover:border-[#1E3A6D] cursor-pointer"
                     >
                       <span>{chip.label}</span>
                       <span>{chip.count}</span>
@@ -3173,7 +3173,7 @@ export function AdminPortal() {
                       setLabQ("");
                       setLabSrc("");
                     }}
-                    style={{ height: 36, color: "#352999", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
+                    style={{ height: 36, color: "#1E3A6D", fontSize: 13, fontWeight: 600, padding: "0 10px" }}
                     className="rounded-lg hover:bg-[#F1F2F6] cursor-pointer"
                   >
                     Clear filters
@@ -3187,7 +3187,7 @@ export function AdminPortal() {
               <div className="overflow-x-auto">
                 <table style={{ width: "100%", minWidth: 960, borderCollapse: "collapse" }}>
                   <thead>
-                    <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                    <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                       <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Lab</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Source</th>
                       <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>GSTIN</th>
@@ -3261,7 +3261,7 @@ export function AdminPortal() {
                                     backgroundColor: "#FFFFFF",
                                     color: "#0C1B42",
                                   }}
-                                  className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                  className="grid place-items-center transition hover:border-[#1E3A6D] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                                 >
                                   <Pencil size={16} />
                                 </button>
@@ -3269,7 +3269,7 @@ export function AdminPortal() {
                                   type="button"
                                   onClick={() => setInviteTarget({ kind: "lab", id: l.id, name: l.n })}
                                   title="Create a sign-in invite link"
-                                  style={{ height: 38, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                  style={{ height: 38, borderRadius: 8, border: "1px solid #1E3A6D", backgroundColor: "#FFFFFF", color: "#1E3A6D", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
                                   className="transition hover:bg-[#EEF2FA] whitespace-nowrap cursor-pointer"
                                 >
                                   Send invite
@@ -3287,14 +3287,14 @@ export function AdminPortal() {
                                     width: 40,
                                     height: 40,
                                     borderRadius: 999,
-                                    border: l.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                    border: l.on ? "1px solid #D5DAE3" : "1px solid #1E3A6D",
                                     backgroundColor: l.on ? "#FFFFFF" : "#EEF2FA",
-                                    color: l.on ? "#0C1B42" : "#352999",
+                                    color: l.on ? "#0C1B42" : "#1E3A6D",
                                   }}
                                   className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
                                     l.on
                                       ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
-                                      : "hover:bg-[#352999] hover:text-white"
+                                      : "hover:bg-[#1E3A6D] hover:text-white"
                                   }`}
                                 >
                                   {l.on ? <CircleMinus size={16} /> : <Eye size={16} />}
@@ -3348,8 +3348,8 @@ export function AdminPortal() {
             <button
               type="button"
               onClick={() => openOutlabForm()}
-              style={{ minHeight: 40, backgroundColor: "#352999", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
-              className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#2B217D] cursor-pointer"
+              style={{ minHeight: 40, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 16px", fontSize: 13.5, fontWeight: 600 }}
+              className="inline-flex items-center gap-1.5 shadow-xs transition hover:bg-[#162C54] cursor-pointer"
             >
               <Plus size={16} strokeWidth={2.3} />
               <span>Onboard outlab</span>
@@ -3361,7 +3361,7 @@ export function AdminPortal() {
             <div className="overflow-x-auto">
               <table style={{ width: "100%", minWidth: 940, borderCollapse: "collapse" }}>
                 <thead>
-                  <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+                  <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
                     <th style={{ padding: "13px 14px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Outlab</th>
                     <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Accreditation</th>
                     <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Tests</th>
@@ -3426,7 +3426,7 @@ export function AdminPortal() {
                                   setTestQ("");
                                   setActiveTab("prices");
                                 }}
-                                style={{ height: 38, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                style={{ height: 38, borderRadius: 8, border: "1px solid #1E3A6D", backgroundColor: "#FFFFFF", color: "#1E3A6D", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
                                 className="transition hover:bg-[#EEF2FA] whitespace-nowrap cursor-pointer"
                               >
                                 Tests and prices
@@ -3444,7 +3444,7 @@ export function AdminPortal() {
                                   backgroundColor: "#FFFFFF",
                                   color: "#0C1B42",
                                 }}
-                                className="grid place-items-center transition hover:border-[#352999] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
+                                className="grid place-items-center transition hover:border-[#1E3A6D] hover:bg-[#F1F2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer"
                               >
                                 <Pencil size={16} />
                               </button>
@@ -3452,7 +3452,7 @@ export function AdminPortal() {
                                 type="button"
                                 onClick={() => setDocsOutlab(o)}
                                 style={{ height: 38, borderRadius: 8, border: "1px solid #D5DAE3", backgroundColor: "#FFFFFF", color: "#0C1B42", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
-                                className="transition hover:border-[#352999] hover:bg-[#F7F8FA] whitespace-nowrap cursor-pointer"
+                                className="transition hover:border-[#1E3A6D] hover:bg-[#F7F8FA] whitespace-nowrap cursor-pointer"
                               >
                                 Documents
                               </button>
@@ -3460,7 +3460,7 @@ export function AdminPortal() {
                                 type="button"
                                 onClick={() => setInviteTarget({ kind: "outlab", id: o.id, name: o.n })}
                                 title="Create a sign-in invite link"
-                                style={{ height: 38, borderRadius: 8, border: "1px solid #352999", backgroundColor: "#FFFFFF", color: "#352999", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
+                                style={{ height: 38, borderRadius: 8, border: "1px solid #1E3A6D", backgroundColor: "#FFFFFF", color: "#1E3A6D", fontSize: 12.5, fontWeight: 600, padding: "0 12px" }}
                                 className="transition hover:bg-[#EEF2FA] whitespace-nowrap cursor-pointer"
                               >
                                 Send invite
@@ -3478,14 +3478,14 @@ export function AdminPortal() {
                                   width: 40,
                                   height: 40,
                                   borderRadius: 999,
-                                  border: o.on ? "1px solid #D5DAE3" : "1px solid #352999",
+                                  border: o.on ? "1px solid #D5DAE3" : "1px solid #1E3A6D",
                                   backgroundColor: o.on ? "#FFFFFF" : "#EEF2FA",
-                                  color: o.on ? "#0C1B42" : "#352999",
+                                  color: o.on ? "#0C1B42" : "#1E3A6D",
                                 }}
                                 className={`grid place-items-center transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#BA8835] focus-visible:outline-offset-2 cursor-pointer ${
                                   o.on
                                     ? "hover:border-[#B3202C] hover:bg-red-50 hover:text-[#B3202C]"
-                                    : "hover:bg-[#352999] hover:text-white"
+                                    : "hover:bg-[#1E3A6D] hover:text-white"
                                 }`}
                               >
                                 {o.on ? <CircleMinus size={16} /> : <Eye size={16} />}

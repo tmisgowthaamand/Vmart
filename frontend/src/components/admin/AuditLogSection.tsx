@@ -85,7 +85,7 @@ export function AuditLogSection() {
       <div className="overflow-x-auto">
         <table style={{ width: "100%", minWidth: 860, borderCollapse: "collapse" }}>
           <thead>
-            <tr style={{ backgroundColor: "#352999", color: "#FFFFFF" }}>
+            <tr style={{ backgroundColor: "#1E3A6D", color: "#FFFFFF" }}>
               {["When", "User", "Action", "Record", "Details", "IP"].map((h) => (
                 <th key={h} style={{ padding: "11px 12px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>
                   {h}

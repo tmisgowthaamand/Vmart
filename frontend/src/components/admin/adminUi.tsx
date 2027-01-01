@@ -14,9 +14,9 @@ export const SAVE_BTN_CLS =
 export const CANCEL_BTN_CLS =
   "min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer disabled:opacity-60";
 export const NAVY_BTN_CLS =
-  "min-h-[42px] rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-[42px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60";
 export const OUTLINE_BTN_CLS =
-  "min-h-[38px] rounded-lg border border-[#352999] bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#352999] transition hover:bg-[#EEF2FA] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-[38px] rounded-lg border border-[#1E3A6D] bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#1E3A6D] transition hover:bg-[#EEF2FA] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60";
 
 /** Inline error under a form. Renders nothing when msg is empty. */
 export function FormError({ msg }: { msg?: string | null }) {
@@ -41,7 +41,7 @@ export function SyncNotice({
     <div
       role="status"
       className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
-        state === "error" ? "border-[#F3C5C9] bg-[#FEECEC] text-[#B3202C]" : "border-[#C6D3EE] bg-[#EEF2FA] text-[#352999]"
+        state === "error" ? "border-[#F3C5C9] bg-[#FEECEC] text-[#B3202C]" : "border-[#C6D3EE] bg-[#EEF2FA] text-[#1E3A6D]"
       }`}
     >
       <span className="font-medium">

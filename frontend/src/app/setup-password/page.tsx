@@ -63,7 +63,7 @@ function SetupPasswordForm() {
     >
       <div className="flex justify-center pb-1">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={VSOFT_LOGO_URL} alt="AVM Labs — Wellness Laboratory" style={{ width: 132, height: "auto" }} />
+        <img src={VSOFT_LOGO_URL} alt="AVM Labs — Wellness Laboratory" style={{ width: 152, height: "auto" }} />
       </div>
       <div className="text-center">
         <h1 className="text-[26px] font-bold tracking-[-0.5px] text-[#0C1B42]">Set your password</h1>
@@ -72,12 +72,12 @@ function SetupPasswordForm() {
 
       {done ? (
         <>
-          <p role="status" className="rounded-[8px] border border-[#352999]/20 bg-[#F1F2F6] px-3 py-2 text-[13px] font-medium text-[#0C1B42]">
+          <p role="status" className="rounded-[8px] border border-[#1E3A6D]/20 bg-[#F1F2F6] px-3 py-2 text-[13px] font-medium text-[#0C1B42]">
             {done}
           </p>
           <Link
             href="/"
-            className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#352999] px-5 text-[14.5px] font-semibold text-white hover:bg-[#2B217D] ${FOCUS_RING}`}
+            className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#1E3A6D] px-5 text-[14.5px] font-semibold text-white hover:bg-[#162C54] ${FOCUS_RING}`}
           >
             <span>Go to sign in</span>
             <ArrowRight className="h-[17px] w-[17px]" />
@@ -133,7 +133,7 @@ function SetupPasswordForm() {
           <button
             type="submit"
             disabled={loading || !token}
-            className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#352999] px-5 text-[14.5px] font-semibold text-white hover:bg-[#2B217D] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${FOCUS_RING}`}
+            className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#1E3A6D] px-5 text-[14.5px] font-semibold text-white hover:bg-[#162C54] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${FOCUS_RING}`}
           >
             <span>{loading ? "Saving..." : "Set password"}</span>
             {!loading && <ArrowRight className="h-[17px] w-[17px]" />}

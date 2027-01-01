@@ -126,8 +126,8 @@ export function OverviewScreen({
                 <button
                   type="button"
                   onClick={() => onPrice({ test: t, mode })}
-                  style={{ minHeight: 38, padding: "0 14px", borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
-                  className="shrink-0 whitespace-nowrap transition hover:bg-[#2B217D] cursor-pointer"
+                  style={{ minHeight: 38, padding: "0 14px", borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
+                  className="shrink-0 whitespace-nowrap transition hover:bg-[#162C54] cursor-pointer"
                 >
                   {mode === "approve" ? "Review" : "Set lab price"}
                 </button>
@@ -171,8 +171,8 @@ export function OverviewScreen({
                       <button
                         type="button"
                         onClick={() => onPrice({ test: t, mode })}
-                        style={{ minHeight: 42, padding: "0 20px", borderRadius: 8, backgroundColor: "#352999", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}
-                        className="transition hover:bg-[#2B217D] cursor-pointer"
+                        style={{ minHeight: 42, padding: "0 20px", borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}
+                        className="transition hover:bg-[#162C54] cursor-pointer"
                       >
                         {mode === "approve" ? "Review and approve" : "Set lab price"}
                       </button>
@@ -204,7 +204,7 @@ export function OverviewScreen({
             type="button"
             onClick={card.onClick}
             style={{ ...CARD_STYLE, textAlign: "left" }}
-            className="group flex min-w-0 flex-col justify-between p-3.5 transition hover:border-[#352999]/35 sm:p-5 lg:p-6 cursor-pointer"
+            className="group flex min-w-0 flex-col justify-between p-3.5 transition hover:border-[#1E3A6D]/35 sm:p-5 lg:p-6 cursor-pointer"
           >
             <div
               style={{ color: "#5F6678", fontWeight: 500 }}
@@ -221,7 +221,7 @@ export function OverviewScreen({
             </b>
             <small className="mb-2.5 mt-1 block min-h-[16px] text-[11.5px] text-[#5F6678] sm:mb-4">{card.note || ""}</small>
             <span
-              style={{ color: "#352999", fontWeight: 600 }}
+              style={{ color: "#1E3A6D", fontWeight: 600 }}
               className="inline-flex items-center gap-1 text-[11.5px] transition-all group-hover:gap-2 sm:gap-1.5 sm:text-[13.5px] lg:text-[14px]"
             >
               <span className="truncate">{card.action}</span>
@@ -276,7 +276,7 @@ export function OverviewScreen({
                 <button
                   type="button"
                   onClick={() => onOpenMaterial(m)}
-                  style={{ minHeight: 38, padding: "0 14px", borderRadius: 8, border: "1px solid #352999", color: "#352999", fontSize: 13, fontWeight: 600 }}
+                  style={{ minHeight: 38, padding: "0 14px", borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", fontSize: 13, fontWeight: 600 }}
                   className="shrink-0 bg-white hover:bg-[#EEF2FA] cursor-pointer"
                 >
                   Edit
@@ -306,7 +306,7 @@ export function OverviewScreen({
                         <button
                           type="button"
                           onClick={() => onOpenMaterial(m)}
-                          style={{ minHeight: 40, padding: "0 16px", borderRadius: 8, border: "1px solid #352999", color: "#352999", fontWeight: 600 }}
+                          style={{ minHeight: 40, padding: "0 16px", borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", fontWeight: 600 }}
                           className="hover:bg-[#F1F2F6] cursor-pointer"
                         >
                           Edit
