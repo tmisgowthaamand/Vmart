@@ -6,16 +6,33 @@ using VMart.Core.Validation;
 namespace VMart.Core.DTOs;
 
 // ---------- Auth ----------
-/// <summary>Step 1 of sign-in: user ID + password. Role is an optional portal filter (Admin | Lab | Outlab).</summary>
+/// <summary>Password sign-in: user ID + password. Role is an optional portal filter (Admin | Lab | Outlab).</summary>
 public record LoginRequest(
     [Required, MaxLength(100)] string UserCode,
     [Required, MaxLength(128)] string Password,
     [MaxLength(32)] string? Role = null
 );
 
-/// <summary>Returned by step 1. No tokens are issued until the OTP is verified.</summary>
+/// <summary>Returned by POST /api/auth/login when Auth:LoginMode = PasswordAndOtp. No tokens are issued until the OTP is verified.</summary>
 public record MfaChallengeResponse(
     bool MfaRequired,
+    string MfaTicket,
+    string? OtpSentTo,
+    DateTime ExpiresAtUtc
+);
+
+/// <summary>OTP sign-in (Auth:LoginMode = PasswordOrOtp): user ID only. Role is an optional portal filter (Admin | Lab | Outlab).</summary>
+public record OtpLoginRequest(
+    [Required, MaxLength(100)] string UserCode,
+    [MaxLength(32)] string? Role = null
+);
+
+/// <summary>
+/// Returned by POST /api/auth/otp/request. Same shape whether or not the account exists (a decoy ticket otherwise).
+/// OtpSentTo is always null here so the response does not reveal whether the user ID exists.
+/// </summary>
+public record OtpLoginChallengeResponse(
+    string Message,
     string MfaTicket,
     string? OtpSentTo,
     DateTime ExpiresAtUtc
@@ -26,7 +43,7 @@ public record OtpSendRequest(
     [Required, MaxLength(128)] string MfaTicket
 );
 
-/// <summary>Step 2 of sign-in: MFA ticket from /login + the 6-digit OTP.</summary>
+/// <summary>Finish an OTP sign-in: MFA ticket from /login (PasswordAndOtp) or /otp/request (PasswordOrOtp) + the 6-digit OTP.</summary>
 public record OtpVerifyRequest(
     [Required, MaxLength(128)] string MfaTicket,
     [Required, MaxLength(12)] string Otp
@@ -85,12 +102,22 @@ public record UserProfileDto(
     string? OutlabId
 );
 
+/// <summary>
+/// Signed in. Returned by /api/auth/otp/verify, /api/auth/refresh and (Auth:LoginMode = PasswordOrOtp) /api/auth/login.
+/// MfaRequired is always false here; /login returns MfaChallengeResponse (MfaRequired = true) when an OTP is still needed,
+/// so clients can branch on mfaRequired for both shapes.
+/// </summary>
+/// <param name="AccessToken">JWT access token.</param>
+/// <param name="RefreshToken">FC-04: null unless Auth:ReturnRefreshTokenInBody is true; browsers get it as the HttpOnly vmart_rt cookie.</param>
+/// <param name="ExpiresAtUtc">Access token expiry.</param>
+/// <param name="User">Signed-in user.</param>
+/// <param name="MfaRequired">Always false (tokens issued).</param>
 public record LoginResponse(
     string AccessToken,
-    /// <summary>FC-04: null unless Auth:ReturnRefreshTokenInBody is true; browsers get it as the HttpOnly vmart_rt cookie.</summary>
     string? RefreshToken,
     DateTime ExpiresAtUtc,
-    UserProfileDto User
+    UserProfileDto User,
+    bool MfaRequired = false
 );
 
 // ---------- Tax & Totals ----------

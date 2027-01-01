@@ -34,6 +34,9 @@ services:
       # None only while they are on different sites (vercel.app vs onrender.com).
       - key: Auth__RefreshCookieSameSite
         value: Strict
+      # Sign-in methods: PasswordOrOtp (password OR SMS OTP, separate methods) | PasswordAndOtp (password then SMS OTP).
+      - key: Auth__LoginMode
+        value: PasswordOrOtp
       - key: SMS_API_KEY
         sync: false
       - key: SMS_OTP_TEMPLATE

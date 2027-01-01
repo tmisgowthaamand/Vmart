@@ -69,6 +69,8 @@ if (!string.IsNullOrWhiteSpace(config["Reports:LinkMinutes"]))
 // BA-06: Client Master integration (disabled until AVMLabs provides the API).
 var clientMasterOptions = ClientMasterOptions.From(config);
 startupErrors.AddRange(clientMasterOptions.Validate());
+// Sign-in methods: PasswordOrOtp | PasswordAndOtp (default when missing). Any other value fails startup.
+var authLoginOptions = AuthLoginOptions.From(config, startupErrors);
 if (startupErrors.Count > 0)
     throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", startupErrors));
 
@@ -149,6 +151,7 @@ PiiProtector.Configure(dataKeys.PiiKey);
 builder.Services.AddSingleton(securityKeys);
 builder.Services.AddSingleton<ISecretHasher>(securityKeys);
 builder.Services.AddSingleton<AuthUserCodeRateLimiter>();
+builder.Services.AddSingleton(authLoginOptions);
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IPasswordSetupService, PasswordSetupService>();
 builder.Services.AddSingleton(storageOptions);
@@ -323,7 +326,7 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "VMart API",
         Version = "v1",
-        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab). Sign-in: POST /api/auth/login (user ID + password) then POST /api/auth/otp/verify (MFA ticket + SMS OTP)."
+        Description = "REST API for AVMLabs VMart (Admin, Lab, Outlab). Sign-in depends on Auth:LoginMode (GET /api/settings returns loginMode). PasswordOrOtp: POST /api/auth/login (user ID + password) returns tokens, or POST /api/auth/otp/request (user ID) then POST /api/auth/otp/verify (MFA ticket + SMS OTP). PasswordAndOtp: POST /api/auth/login returns an MFA ticket, then POST /api/auth/otp/verify."
     });
     var xmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "VMart.Api.xml");
     if (System.IO.File.Exists(xmlPath)) c.IncludeXmlComments(xmlPath);
@@ -334,7 +337,7 @@ builder.Services.AddSwaggerGen(c =>
         Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Enter the access token from /api/auth/otp/verify"
+        Description = "Enter the access token from /api/auth/login (PasswordOrOtp mode) or /api/auth/otp/verify"
     });
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
     {

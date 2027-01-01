@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -19,8 +20,11 @@ using VMart.Infrastructure.Services;
 namespace VMart.Api.Controllers;
 
 /// <summary>
-/// Sign-in is two steps: POST /api/auth/login (user ID + password) returns an MFA ticket and sends an SMS OTP;
-/// POST /api/auth/otp/verify (ticket + OTP) issues the tokens. Password setup (invite), forgot/reset and change live here too.
+/// Sign-in depends on Auth:LoginMode (also returned as loginMode by GET /api/settings).
+/// PasswordOrOtp: two separate methods. POST /api/auth/login (user ID + password) issues the tokens, or
+/// POST /api/auth/otp/request (user ID) sends an SMS OTP and returns an MFA ticket, then POST /api/auth/otp/verify issues the tokens.
+/// PasswordAndOtp: POST /api/auth/login returns an MFA ticket and sends an SMS OTP; POST /api/auth/otp/verify issues the tokens.
+/// Wrong passwords and wrong OTPs count toward the same per-account lockout. Password setup (invite), forgot/reset and change live here too.
 /// </summary>
 [ApiController]
 [Route("api/auth")]
@@ -32,11 +36,13 @@ public class AuthController : ControllerBase
     public const string GenericAuthFailure = "Invalid credentials or the request has expired. Please try again.";
     private const string TooManyMessage = "Too many requests. Please wait a moment and try again.";
     private const string ResendMessage = "If the request is valid, a new code has been sent.";
+    private const string OtpSendFailedMessage = "We could not send the verification code. Please try again later or contact support.";
     private const string ForgotMessage = "If the account exists and has a registered mobile number, a verification code has been sent.";
 
     private static readonly TimeSpan TicketTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OtpTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan OtpRequestMinDuration = TimeSpan.FromSeconds(1);
     private const int MaxOtpAttemptsPerCode = 5;
     private const int MaxTicketAttempts = 5;
     private const int MaxOtpSendsPerHour = 5;
@@ -54,12 +60,14 @@ public class AuthController : ControllerBase
     private readonly ISecretHasher _hasher;
     private readonly AuthUserCodeRateLimiter _userLimiter;
     private readonly AuthCookieOptions _cookie;
+    private readonly AuthLoginOptions _login;
 
     /// <summary>Creates the controller.</summary>
     public AuthController(VMartDbContext db, ITokenService tokens, IOtpSender otp, IAuditService audit, IHostEnvironment env,
-        ISecretHasher hasher, AuthUserCodeRateLimiter userLimiter, AuthCookieOptions cookie)
+        ISecretHasher hasher, AuthUserCodeRateLimiter userLimiter, AuthCookieOptions cookie, AuthLoginOptions login)
     {
         _cookie = cookie;
+        _login = login;
         _db = db;
         _tokens = tokens;
         _otp = otp;
@@ -121,16 +129,20 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Step 1 of sign-in. Verifies user ID + password, then sends an SMS OTP and returns a 5-minute single-use MFA ticket.
-    /// No tokens are issued here; call POST /api/auth/otp/verify with the ticket and OTP.
+    /// Password sign-in (user ID + password). The result depends on Auth:LoginMode:
+    /// PasswordOrOtp: signs in and returns LoginResponse { accessToken, refreshToken (null unless Auth:ReturnRefreshTokenInBody),
+    /// expiresAtUtc, user, mfaRequired: false }; the refresh token is set as the HttpOnly vmart_rt cookie (Path /api/auth).
+    /// Clients branch on mfaRequired: false = signed in, true = MFA challenge.
+    /// PasswordAndOtp: sends an SMS OTP and returns MfaChallengeResponse { mfaRequired: true, mfaTicket, otpSentTo, expiresAtUtc }
+    /// (5-minute single-use ticket); call POST /api/auth/otp/verify with the ticket and OTP to get the tokens.
     /// </summary>
-    /// <response code="200">Password accepted; OTP sent. Body: { mfaRequired, mfaTicket, otpSentTo, expiresAtUtc }.</response>
+    /// <response code="200">PasswordOrOtp: LoginResponse (signed in). PasswordAndOtp: MfaChallengeResponse (OTP sent).</response>
     /// <response code="401">Generic failure (wrong ID/password, locked, inactive, role mismatch).</response>
-    /// <response code="429">Rate limit or OTP send cap reached.</response>
-    /// <response code="503">The OTP could not be delivered (no valid mobile number or SMS provider error).</response>
+    /// <response code="429">Rate limit or (PasswordAndOtp) OTP send cap reached.</response>
+    /// <response code="503">PasswordAndOtp only: the OTP could not be delivered (no valid mobile number or SMS provider error).</response>
     [AllowAnonymous]
     [HttpPost("login")]
-    [ProducesResponseType(typeof(MfaChallengeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status503ServiceUnavailable)]
@@ -143,7 +155,7 @@ public class AuthController : ControllerBase
         if (user != null && IsLocked(user))
         {
             VerifyPassword(req.Password, null);
-            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_LOCKED", "User", user.Id, null, Ip);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_LOCKED", "User", user.Id, "Method=password", Ip);
             return AuthFailed();
         }
 
@@ -151,18 +163,18 @@ public class AuthController : ControllerBase
         if (user == null || !passwordOk)
         {
             if (user != null) await RegisterFailureAsync(user, "password");
-            await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", "LOGIN_FAILED", "User", code, "BadPassword", Ip);
+            await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", "LOGIN_FAILED", "User", code, "Method=password;Reason=BadPassword", Ip);
             return AuthFailed();
         }
 
         if (!RoleMatches(user, req.Role))
         {
-            await _audit.LogAsync(user.Id, user.Role, "LOGIN_FAILED", "User", user.Id, "RoleMismatch", Ip);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_FAILED", "User", user.Id, "Method=password;Reason=RoleMismatch", Ip);
             return AuthFailed();
         }
         if (!user.IsActive || !await IsEntityActiveAsync(user))
         {
-            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_INACTIVE", "User", user.Id, null, Ip);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_INACTIVE", "User", user.Id, "Method=password", Ip);
             return AuthFailed();
         }
 
@@ -171,6 +183,15 @@ public class AuthController : ControllerBase
         {
             user.PasswordHash = PasswordPolicy.Hash(req.Password);
             await _db.SaveChangesAsync();
+        }
+
+        if (_login.PasswordOrOtp)
+        {
+            // Password is a complete sign-in method in this mode: issue the tokens now.
+            await ResetFailuresAsync(user.Id);
+            var signedIn = await IssueTokensAsync(user);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_PASSWORD", "User", user.Id, $"UserCode={user.UserCode};Method=password", Ip);
+            return Ok(WithRefreshCookie(signedIn));
         }
 
         if (!await OtpSendAllowedAsync(user.Id))
@@ -183,8 +204,7 @@ public class AuthController : ControllerBase
         if (!await SendOtpForTicketAsync(user, ticket))
         {
             await _audit.LogAsync(user.Id, user.Role, "OTP_SEND_FAILED", "User", user.Id, "Login", Ip);
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                new MessageResponse("We could not send the verification code. Please try again later or contact support."));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new MessageResponse(OtpSendFailedMessage));
         }
 
         await _audit.LogAsync(user.Id, user.Role, "LOGIN_PASSWORD_OK", "User", user.Id, "OTP sent", Ip);
@@ -192,7 +212,86 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Resend the OTP for an open MFA ticket (login or password reset). Always returns the same 200 response.
+    /// OTP sign-in, step 1 (only when Auth:LoginMode = PasswordOrOtp; 404 otherwise). Sends an SMS OTP to the user's
+    /// registered mobile and returns a 5-minute single-use MFA ticket; finish with POST /api/auth/otp/verify
+    /// (resend with POST /api/auth/otp/send).
+    /// The response is always 200 with the same shape so it does not reveal whether the user ID exists: unknown, inactive,
+    /// locked or role-mismatched users, users without a valid mobile (fewer than 10 digits), a request within 30 s of the
+    /// previous code and the OTP send caps (5/hour, 10/day) all get a decoy ticket that is never stored and always fails at
+    /// /otp/verify. otpSentTo is always null so the body does not reveal whether the user ID exists. Responses are padded
+    /// to a minimum duration to reduce timing differences. The ticket has purpose "otplogin" (5 minutes, single use,
+    /// 5 wrong OTPs burn it). Wrong OTPs count toward the same per-account lockout as wrong passwords.
+    /// </summary>
+    /// <response code="200">Body: { message, mfaTicket, otpSentTo (always null), expiresAtUtc }.</response>
+    /// <response code="404">Auth:LoginMode is PasswordAndOtp (OTP-only sign-in is disabled).</response>
+    /// <response code="429">Rate limit reached (per IP and per user ID, shared with /login).</response>
+    /// <response code="503">The SMS provider failed to deliver the OTP for an eligible account (same message as /login).</response>
+    [AllowAnonymous]
+    [HttpPost("otp/request")]
+    [ProducesResponseType(typeof(OtpLoginChallengeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> RequestOtp([FromBody] OtpLoginRequest req)
+    {
+        if (!_login.PasswordOrOtp) return NotFound();
+        var started = Stopwatch.GetTimestamp();
+        var code = AppUser.NormalizeUserCode(req.UserCode);
+        // Same per-user-code bucket as /login, so alternating methods does not double the attempts.
+        if (!_userLimiter.TryAcquire("login:" + code)) return TooMany();
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserCode == code);
+        var cooldownStart = DateTime.UtcNow - ResendCooldown;
+        string? reason = null;
+        if (user == null) reason = "UnknownUser";
+        else if (IsLocked(user)) reason = "Locked";
+        else if (!user.IsActive || !await IsEntityActiveAsync(user)) reason = "Inactive";
+        else if (!RoleMatches(user, req.Role)) reason = "RoleMismatch";
+        else if (!HasValidMobile(user.Phone)) reason = "NoMobile";
+        else if (await _db.OtpCodes.AnyAsync(o => o.UserId == user.Id && o.CreatedAtUtc > cooldownStart)) reason = "Cooldown";
+        else if (!await OtpSendAllowedAsync(user.Id)) reason = "OtpSendLimit";
+
+        OtpLoginChallengeResponse response;
+        if (reason == null && user != null)
+        {
+            var (ticket, rawTicket) = await CreateTicketAsync(user, MfaTicketPurposes.OtpLogin);
+            var sent = await SendOtpForTicketAsync(user, ticket);
+            await _audit.LogAsync(user.Id, user.Role, sent ? "LOGIN_OTP_SENT" : "OTP_SEND_FAILED", "User", user.Id, "Method=otp", Ip);
+            if (!sent)
+            {
+                await PadResponseTimeAsync(started);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new MessageResponse(OtpSendFailedMessage));
+            }
+            response = new OtpLoginChallengeResponse(ForgotMessage, rawTicket, null, ticket.ExpiresAtUtc);
+        }
+        else
+        {
+            var action = reason switch
+            {
+                "Locked" => "LOGIN_BLOCKED_LOCKED",
+                "Inactive" => "LOGIN_BLOCKED_INACTIVE",
+                "Cooldown" or "OtpSendLimit" => "OTP_SEND_LIMIT",
+                _ => "LOGIN_FAILED"
+            };
+            await _audit.LogAsync(user?.Id ?? "UNKNOWN", user?.Role ?? "Unknown", action, "User", user?.Id ?? code, $"Method=otp;Reason={reason}", Ip);
+            // Decoy ticket: same shape, never stored, always fails at /otp/verify.
+            response = new OtpLoginChallengeResponse(ForgotMessage, SecureTokens.NewUrlToken(32), null, DateTime.UtcNow.Add(TicketTtl));
+        }
+
+        await PadResponseTimeAsync(started);
+        return Ok(response);
+    }
+
+    /// <summary>Waits until at least ~1 s (plus jitter) has passed since <paramref name="started"/> (OTP request timing guard).</summary>
+    private static async Task PadResponseTimeAsync(long started)
+    {
+        var target = OtpRequestMinDuration + TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(0, 200));
+        var remaining = target - Stopwatch.GetElapsedTime(started);
+        if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
+    }
+
+    /// <summary>
+    /// Resend the OTP for an open MFA ticket (password+OTP login, OTP-only login or password reset). Always returns the same 200 response.
     /// Limits: 30 s between sends, 5 sends/hour and 10 sends/day per user.
     /// </summary>
     [AllowAnonymous]
@@ -202,6 +301,8 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> SendOtp([FromBody] OtpSendRequest req)
     {
         var (ticket, user) = await FindOpenTicketAsync(req.MfaTicket, purpose: null);
+        if (ticket != null && ticket.Purpose == MfaTicketPurposes.OtpLogin && !_login.PasswordOrOtp)
+            (ticket, user) = (null, null); // OTP-only sign-in switched off since the ticket was issued.
         if (ticket == null || user == null || !user.IsActive || IsLocked(user) || !await IsEntityActiveAsync(user))
             return Ok(new MessageResponse(ResendMessage));
         if (!_userLimiter.TryAcquire("otp:" + user.Id)) return TooMany();
@@ -221,7 +322,10 @@ public class AuthController : ControllerBase
         return Ok(new MessageResponse(ResendMessage));
     }
 
-    /// <summary>Step 2 of sign-in: verify the MFA ticket + OTP and issue the access and refresh tokens.</summary>
+    /// <summary>
+    /// Finish an OTP sign-in: verify the MFA ticket (from /otp/request in PasswordOrOtp mode, or /login in PasswordAndOtp mode)
+    /// + OTP and issue the access and refresh tokens. Wrong OTPs count toward the per-account lockout.
+    /// </summary>
     /// <response code="200">Signed in. Body: { accessToken, refreshToken (null unless Auth:ReturnRefreshTokenInBody), expiresAtUtc, user }; the refresh token is also set as the HttpOnly vmart_rt cookie (Path /api/auth).</response>
     /// <response code="401">Generic failure (bad/expired ticket or OTP, locked, inactive).</response>
     [AllowAnonymous]
@@ -231,30 +335,39 @@ public class AuthController : ControllerBase
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> VerifyOtp([FromBody] OtpVerifyRequest req)
     {
-        var (ticket, user) = await FindOpenTicketAsync(req.MfaTicket, MfaTicketPurposes.Login);
-        if (ticket == null || user == null)
+        var (ticket, user) = await FindOpenTicketAsync(req.MfaTicket, purpose: null);
+        // "login" = password already verified (PasswordAndOtp); "otplogin" = OTP-only (PasswordOrOtp, rejected once the mode is switched off).
+        var purposeOk = ticket != null && (ticket.Purpose == MfaTicketPurposes.Login ||
+                                           (ticket.Purpose == MfaTicketPurposes.OtpLogin && _login.PasswordOrOtp));
+        if (ticket == null || user == null || !purposeOk)
         {
             await _audit.LogAsync("UNKNOWN", "Unknown", "OTP_FAILED", "MfaTicket", "-", "InvalidTicket", Ip);
             return AuthFailed();
         }
+        var otpOnly = ticket.Purpose == MfaTicketPurposes.OtpLogin;
+        var method = otpOnly ? "otp" : "password+otp";
         if (!_userLimiter.TryAcquire("otp:" + user.Id)) return TooMany();
         if (IsLocked(user))
         {
-            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_LOCKED", "User", user.Id, null, Ip);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_LOCKED", "User", user.Id, $"Method={method}", Ip);
             return AuthFailed();
         }
         if (!user.IsActive || !await IsEntityActiveAsync(user))
         {
-            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_INACTIVE", "User", user.Id, null, Ip);
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_BLOCKED_INACTIVE", "User", user.Id, $"Method={method}", Ip);
             return AuthFailed();
         }
 
         if (!await CheckAndConsumeOtpAsync(ticket, user, req.Otp))
+        {
+            await _audit.LogAsync(user.Id, user.Role, "LOGIN_FAILED", "User", user.Id, $"Method={method};Reason=BadOtp", Ip);
             return AuthFailed();
+        }
 
         await ResetFailuresAsync(user.Id);
         var response = await IssueTokensAsync(user);
-        await _audit.LogAsync(user.Id, user.Role, "LOGIN", "User", user.Id, $"UserCode={user.UserCode};MFA=sms-otp", Ip);
+        // LOGIN_OTP = OTP-only sign-in; LOGIN_SUCCESS = password + OTP (PasswordAndOtp, unchanged).
+        await _audit.LogAsync(user.Id, user.Role, otpOnly ? "LOGIN_OTP" : "LOGIN_SUCCESS", "User", user.Id, $"UserCode={user.UserCode};Method={method}", Ip);
         return Ok(WithRefreshCookie(response));
     }
 
@@ -541,6 +654,9 @@ public class AuthController : ControllerBase
     }
 
     private static bool IsLocked(AppUser user) => user.LockoutEndUtc.HasValue && user.LockoutEndUtc.Value > DateTime.UtcNow;
+
+    /// <summary>Same rule as the SMS sender: at least 10 digits (10-digit Indian mobile or 91XXXXXXXXXX).</summary>
+    private static bool HasValidMobile(string? phone) => (phone ?? string.Empty).Count(char.IsDigit) >= 10;
 
     private static string? MaskPhone(string? phone)
     {

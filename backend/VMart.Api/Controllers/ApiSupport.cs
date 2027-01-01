@@ -20,7 +20,7 @@ public sealed record ReportLinkOptions(TimeSpan Ttl);
 
 /// <summary>
 /// Refresh-token cookie settings (FC-04). The refresh token is set as the HttpOnly, Secure cookie <see cref="CookieName"/>
-/// (Path /api/auth) by /api/auth/otp/verify and /api/auth/refresh, read by /refresh when the body has no token, and
+/// (Path /api/auth) by /api/auth/login (PasswordOrOtp mode), /api/auth/otp/verify and /api/auth/refresh, read by /refresh when the body has no token, and
 /// deleted by /logout. Auth:RefreshCookieSameSite = Strict (default) | Lax | None (None only when the frontend is on
 /// another site; always Secure). Auth:ReturnRefreshTokenInBody (default true in Development, false elsewhere) keeps the
 /// token in the JSON body for the mobile app.
@@ -80,6 +80,40 @@ public sealed class AuthCookieOptions
         var origin = request.Headers.Origin.ToString();
         if (string.IsNullOrEmpty(origin)) return true;
         return AllowedOrigins.Any(o => string.Equals(o, origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>Sign-in method setting (Auth:LoginMode).</summary>
+public enum LoginMode
+{
+    /// <summary>User ID + password, then SMS OTP (password returns an MFA ticket, tokens only after the OTP).</summary>
+    PasswordAndOtp,
+    /// <summary>Two separate methods: user ID + password, or user ID + SMS OTP (POST /api/auth/otp/request).</summary>
+    PasswordOrOtp
+}
+
+/// <summary>
+/// Auth:LoginMode = PasswordOrOtp | PasswordAndOtp. Missing = PasswordAndOtp (secure default); any other value fails startup.
+/// </summary>
+public sealed class AuthLoginOptions
+{
+    /// <summary>Configured sign-in mode.</summary>
+    public LoginMode Mode { get; init; } = LoginMode.PasswordAndOtp;
+
+    /// <summary>True when password and OTP are separate sign-in methods.</summary>
+    public bool PasswordOrOtp => Mode == LoginMode.PasswordOrOtp;
+
+    /// <summary>Reads and validates Auth:LoginMode; errors are added to <paramref name="errors"/>.</summary>
+    public static AuthLoginOptions From(Microsoft.Extensions.Configuration.IConfiguration config, List<string> errors)
+    {
+        var raw = (config["Auth:LoginMode"] ?? "").Trim();
+        if (raw.Length == 0) return new AuthLoginOptions();
+        if (string.Equals(raw, nameof(LoginMode.PasswordOrOtp), StringComparison.OrdinalIgnoreCase))
+            return new AuthLoginOptions { Mode = LoginMode.PasswordOrOtp };
+        if (string.Equals(raw, nameof(LoginMode.PasswordAndOtp), StringComparison.OrdinalIgnoreCase))
+            return new AuthLoginOptions { Mode = LoginMode.PasswordAndOtp };
+        errors.Add("Auth:LoginMode must be PasswordOrOtp or PasswordAndOtp.");
+        return new AuthLoginOptions();
     }
 }
 

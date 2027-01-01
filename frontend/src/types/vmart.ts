@@ -295,7 +295,12 @@ export interface PublicSettings {
   defaultTestSacCode: string;
   gstSlabs: number[];
   serviceGstRates: number[];
+  /** Sign-in methods (Auth:LoginMode on the API). */
+  loginMode: LoginMode;
 }
+
+/** PasswordOrOtp: password OR SMS OTP (separate methods). PasswordAndOtp: password, then SMS OTP. */
+export type LoginMode = "PasswordOrOtp" | "PasswordAndOtp";
 
 /** GET/PUT /admin/settings */
 export interface AppSettings {
@@ -886,6 +891,15 @@ export interface MfaChallenge {
   mfaRequired: boolean;
   mfaTicket: string;
   /** e.g. "******1234"; null when the phone has fewer than 4 digits. */
+  otpSentTo: string | null;
+  expiresAtUtc: string;
+}
+
+/** POST /auth/otp/request (PasswordOrOtp mode). Same shape whether or not the account exists. */
+export interface OtpLoginChallenge {
+  message: string;
+  mfaTicket: string;
+  /** Masked mobile when the API provides one (currently always null to avoid revealing accounts). */
   otpSentTo: string | null;
   expiresAtUtc: string;
 }

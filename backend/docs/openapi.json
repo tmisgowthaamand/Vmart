@@ -2,7 +2,7 @@
   "openapi": "3.0.1",
   "info": {
     "title": "VMart API",
-    "description": "REST API for AVMLabs VMart (Admin, Lab, Outlab). Sign-in: POST /api/auth/login (user ID + password) then POST /api/auth/otp/verify (MFA ticket + SMS OTP).",
+    "description": "REST API for AVMLabs VMart (Admin, Lab, Outlab). Sign-in depends on Auth:LoginMode (GET /api/settings returns loginMode). PasswordOrOtp: POST /api/auth/login (user ID + password) returns tokens, or POST /api/auth/otp/request (user ID) then POST /api/auth/otp/verify (MFA ticket + SMS OTP). PasswordAndOtp: POST /api/auth/login returns an MFA ticket, then POST /api/auth/otp/verify.",
     "version": "v1"
   },
   "paths": {
@@ -5713,7 +5713,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Step 1 of sign-in. Verifies user ID + password, then sends an SMS OTP and returns a 5-minute single-use MFA ticket.\r\nNo tokens are issued here; call POST /api/auth/otp/verify with the ticket and OTP.",
+        "summary": "Password sign-in (user ID + password). The result depends on Auth:LoginMode:\r\nPasswordOrOtp: signs in and returns LoginResponse { accessToken, refreshToken (null unless Auth:ReturnRefreshTokenInBody),\r\nexpiresAtUtc, user, mfaRequired: false }; the refresh token is set as the HttpOnly vmart_rt cookie (Path /api/auth).\r\nClients branch on mfaRequired: false = signed in, true = MFA challenge.\r\nPasswordAndOtp: sends an SMS OTP and returns MfaChallengeResponse { mfaRequired: true, mfaTicket, otpSentTo, expiresAtUtc }\r\n(5-minute single-use ticket); call POST /api/auth/otp/verify with the ticket and OTP to get the tokens.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5735,11 +5735,11 @@
         },
         "responses": {
           "200": {
-            "description": "Password accepted; OTP sent. Body: { mfaRequired, mfaTicket, otpSentTo, expiresAtUtc }.",
+            "description": "PasswordOrOtp: LoginResponse (signed in). PasswordAndOtp: MfaChallengeResponse (OTP sent).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MfaChallengeResponse"
+                  "$ref": "#/components/schemas/LoginResponse"
                 }
               }
             }
@@ -5755,7 +5755,7 @@
             }
           },
           "429": {
-            "description": "Rate limit or OTP send cap reached.",
+            "description": "Rate limit or (PasswordAndOtp) OTP send cap reached.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5765,7 +5765,76 @@
             }
           },
           "503": {
-            "description": "The OTP could not be delivered (no valid mobile number or SMS provider error).",
+            "description": "PasswordAndOtp only: the OTP could not be delivered (no valid mobile number or SMS provider error).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/otp/request": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "OTP sign-in, step 1 (only when Auth:LoginMode = PasswordOrOtp; 404 otherwise). Sends an SMS OTP to the user's\r\nregistered mobile and returns a 5-minute single-use MFA ticket; finish with POST /api/auth/otp/verify\r\n(resend with POST /api/auth/otp/send).\r\nThe response is always 200 with the same shape so it does not reveal whether the user ID exists: unknown, inactive,\r\nlocked or role-mismatched users, users without a valid mobile (fewer than 10 digits), a request within 30 s of the\r\nprevious code and the OTP send caps (5/hour, 10/day) all get a decoy ticket that is never stored and always fails at\r\n/otp/verify. otpSentTo is always null so the body does not reveal whether the user ID exists. Responses are padded\r\nto a minimum duration to reduce timing differences. The ticket has purpose \"otplogin\" (5 minutes, single use,\r\n5 wrong OTPs burn it). Wrong OTPs count toward the same per-account lockout as wrong passwords.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpLoginRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpLoginRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpLoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Body: { message, mfaTicket, otpSentTo (always null), expiresAtUtc }.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpLoginChallengeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Auth:LoginMode is PasswordAndOtp (OTP-only sign-in is disabled).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached (per IP and per user ID, shared with /login).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The SMS provider failed to deliver the OTP for an eligible account (same message as /login).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5782,7 +5851,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Resend the OTP for an open MFA ticket (login or password reset). Always returns the same 200 response.\r\nLimits: 30 s between sends, 5 sends/hour and 10 sends/day per user.",
+        "summary": "Resend the OTP for an open MFA ticket (password+OTP login, OTP-only login or password reset). Always returns the same 200 response.\r\nLimits: 30 s between sends, 5 sends/hour and 10 sends/day per user.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5831,7 +5900,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Step 2 of sign-in: verify the MFA ticket + OTP and issue the access and refresh tokens.",
+        "summary": "Finish an OTP sign-in: verify the MFA ticket (from /otp/request in PasswordOrOtp mode, or /login in PasswordAndOtp mode)\r\n+ OTP and issue the access and refresh tokens. Wrong OTPs count toward the per-account lockout.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -10201,7 +10270,7 @@
         "tags": [
           "Settings"
         ],
-        "summary": "Seller name/state, logo URL, default test GST/SAC and the allowed GST rate lists (material slabs, service rates).",
+        "summary": "Seller name/state, logo URL, default test GST/SAC, the allowed GST rate lists (material slabs, service rates) and\r\nthe sign-in mode (loginMode: \"PasswordOrOtp\" | \"PasswordAndOtp\", from Auth:LoginMode).",
         "responses": {
           "200": {
             "description": "OK",
@@ -10915,6 +10984,9 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserProfileDto"
+          },
+          "mfaRequired": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -11174,27 +11246,6 @@
         },
         "additionalProperties": false
       },
-      "MfaChallengeResponse": {
-        "type": "object",
-        "properties": {
-          "mfaRequired": {
-            "type": "boolean"
-          },
-          "mfaTicket": {
-            "type": "string",
-            "nullable": true
-          },
-          "otpSentTo": {
-            "type": "string",
-            "nullable": true
-          },
-          "expiresAtUtc": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
       "NotificationDto": {
         "type": "object",
         "properties": {
@@ -11263,6 +11314,42 @@
           },
           "isIntraState": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OtpLoginChallengeResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "mfaTicket": {
+            "type": "string",
+            "nullable": true
+          },
+          "otpSentTo": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OtpLoginRequest": {
+        "type": "object",
+        "properties": {
+          "userCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11929,6 +12016,11 @@
               "format": "int32"
             },
             "description": "Allowed test/service GST rates.",
+            "nullable": true
+          },
+          "loginMode": {
+            "type": "string",
+            "description": "\"PasswordOrOtp\" (password or SMS OTP, separate methods) | \"PasswordAndOtp\" (password then SMS OTP).",
             "nullable": true
           }
         },
@@ -12693,7 +12785,7 @@
     "securitySchemes": {
       "Bearer": {
         "type": "http",
-        "description": "Enter the access token from /api/auth/otp/verify",
+        "description": "Enter the access token from /api/auth/login (PasswordOrOtp mode) or /api/auth/otp/verify",
         "scheme": "bearer",
         "bearerFormat": "JWT"
       }

@@ -158,7 +158,10 @@ public class AppUser
 
 public static class MfaTicketPurposes
 {
+    /// <summary>Password verified, OTP pending (Auth:LoginMode = PasswordAndOtp).</summary>
     public const string Login = "login";
+    /// <summary>OTP-only sign-in started by POST /api/auth/otp/request (Auth:LoginMode = PasswordOrOtp).</summary>
+    public const string OtpLogin = "otplogin";
     public const string PasswordReset = "reset";
 }
 

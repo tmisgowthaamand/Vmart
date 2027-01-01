@@ -27,15 +27,20 @@ public class SettingsController : ControllerBase
 
     private readonly VMartDbContext _db;
     private readonly IFileStorageService _storage;
+    private readonly AuthLoginOptions _login;
 
     /// <summary>Creates the controller.</summary>
-    public SettingsController(VMartDbContext db, IFileStorageService storage)
+    public SettingsController(VMartDbContext db, IFileStorageService storage, AuthLoginOptions login)
     {
         _db = db;
         _storage = storage;
+        _login = login;
     }
 
-    /// <summary>Seller name/state, logo URL, default test GST/SAC and the allowed GST rate lists (material slabs, service rates).</summary>
+    /// <summary>
+    /// Seller name/state, logo URL, default test GST/SAC, the allowed GST rate lists (material slabs, service rates) and
+    /// the sign-in mode (loginMode: "PasswordOrOtp" | "PasswordAndOtp", from Auth:LoginMode).
+    /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(PublicSettingsDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<PublicSettingsDto>> Get()
@@ -52,7 +57,8 @@ public class SettingsController : ControllerBase
             gstRate,
             dict.GetValueOrDefault("DefaultTestSacCode", VMartConstants.TestDefaultSac),
             VMartConstants.GstSlabs,
-            VMartConstants.ServiceGstRates));
+            VMartConstants.ServiceGstRates,
+            _login.Mode.ToString()));
     }
 
     /// <summary>The uploaded logo (PNG/JPG). Cached for 1 hour; 404 when no logo was uploaded.</summary>
@@ -82,5 +88,6 @@ public class SettingsController : ControllerBase
 /// <param name="DefaultTestSacCode">Default SAC for tests.</param>
 /// <param name="GstSlabs">Allowed material GST slabs.</param>
 /// <param name="ServiceGstRates">Allowed test/service GST rates.</param>
+/// <param name="LoginMode">"PasswordOrOtp" (password or SMS OTP, separate methods) | "PasswordAndOtp" (password then SMS OTP).</param>
 public sealed record PublicSettingsDto(string SellerName, string SellerState, string LogoUrl, decimal DefaultTestGstRate, string DefaultTestSacCode,
-    IReadOnlyList<int> GstSlabs, IReadOnlyList<int> ServiceGstRates);
+    IReadOnlyList<int> GstSlabs, IReadOnlyList<int> ServiceGstRates, string LoginMode);

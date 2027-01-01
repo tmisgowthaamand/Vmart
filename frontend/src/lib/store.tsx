@@ -15,8 +15,9 @@
  *   defaultTestGstRate, defaultTestSacCode, logoUrl, setLogoUrl(url) (local preview only)
  *   refresh(): Promise<StoreResult>                         re-sync current role data
  *
- * Auth (2-step sign-in, FC-01)
- *   startLogin(userCode, password, role) -> StoreResult<MfaChallenge>
+ * Auth (FC-01; settings.loginMode = "PasswordOrOtp" | "PasswordAndOtp")
+ *   startLogin(userCode, password, role) -> StoreResult<LoginStartResult>  (signed in, or MFA ticket)
+ *   requestLoginOtp(userCode, role) -> StoreResult<OtpLoginChallenge>     (PasswordOrOtp: OTP-only sign-in)
  *   verifyLoginOtp(mfaTicket, otp, expectedRole?) -> StoreResult
  *   resendOtp(mfaTicket) -> StoreResult<{ message }>
  *   requestPasswordReset(userCode, role?) -> StoreResult<{ message, resetTicket, expiresAtUtc }>
@@ -85,6 +86,7 @@ import {
   MaterialOrderDto,
   MfaChallenge,
   NotificationItem,
+  OtpLoginChallenge,
   Order,
   OrderTotals,
   Outlab,
@@ -133,12 +135,14 @@ import {
   API_ORIGIN,
   ApiError,
   ApiLoginResponse,
+  GENERIC_AUTH_ERROR,
   apiChangePassword,
   apiForgotPassword,
   apiLogin,
   apiLogout,
   apiRefreshSession,
   apiRequest,
+  apiRequestLoginOtp,
   apiRequestWithHeaders,
   apiResendOtp,
   apiResetPassword,
@@ -149,6 +153,7 @@ import {
   getLastActiveAt,
   getStoredActiveTab,
   hasStoredSession,
+  isLoginTokens,
   mapApiRole,
   setStoredActiveTab,
   setStoredSessionMeta,
@@ -201,6 +206,9 @@ export interface SaveTestOptions {
   confirmBelowCost?: boolean;
 }
 
+/** Result of the password step: signed in directly, or an MFA ticket for the OTP step. */
+export type LoginStartResult = { signedIn: true } | { signedIn: false; challenge: MfaChallenge };
+
 export type CsvTemplateKind = "materials" | "tests" | "outlab-tests";
 export type PaymentKind = "materials" | "tests";
 
@@ -235,7 +243,10 @@ interface VMartContextValue {
   // Auth
   authReady: boolean;
   apiConnected: boolean;
-  startLogin: (userCode: string, password: string, role: UserRole) => Promise<StoreResult<MfaChallenge>>;
+  /** Password sign-in. signedIn=true: session entered (PasswordOrOtp). Otherwise challenge holds the MFA ticket. */
+  startLogin: (userCode: string, password: string, role: UserRole) => Promise<StoreResult<LoginStartResult>>;
+  /** OTP sign-in step 1 (PasswordOrOtp mode): sends the SMS code and returns the ticket for verifyLoginOtp. */
+  requestLoginOtp: (userCode: string, role: UserRole) => Promise<StoreResult<OtpLoginChallenge>>;
   verifyLoginOtp: (mfaTicket: string, otp: string, expectedRole?: UserRole) => Promise<StoreResult>;
   resendOtp: (mfaTicket: string) => Promise<StoreResult<{ message: string }>>;
   requestPasswordReset: (
@@ -341,6 +352,8 @@ const DEFAULT_SETTINGS: PublicSettings = {
   defaultTestSacCode: "999312",
   gstSlabs: MATERIAL_GST_SLABS,
   serviceGstRates: SERVICE_GST_RATES,
+  // Until /settings loads: the stricter flow (the password form also handles a token response).
+  loginMode: "PasswordAndOtp",
 };
 
 const IDLE_MS = 15 * 60 * 1000;
@@ -375,6 +388,7 @@ async function fetchPublicSettings(): Promise<PublicSettings | null> {
       gstSlabs: Array.isArray(s.gstSlabs) && s.gstSlabs.length ? s.gstSlabs.map(Number) : MATERIAL_GST_SLABS,
       serviceGstRates:
         Array.isArray(s.serviceGstRates) && s.serviceGstRates.length ? s.serviceGstRates.map(Number) : SERVICE_GST_RATES,
+      loginMode: s.loginMode === "PasswordOrOtp" ? "PasswordOrOtp" : "PasswordAndOtp",
     };
   } catch {
     return null;
@@ -814,10 +828,35 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   }, [user, signOut]);
 
   // ---------- Auth actions ----------
-  const startLogin = async (userCode: string, password: string, role: UserRole): Promise<StoreResult<MfaChallenge>> => {
+  /** Enters the session unless the signed-in role differs from the portal the user chose (then signs out again). */
+  const completeSignIn = (data: ApiLoginResponse, expectedRole?: UserRole): StoreResult => {
+    if (expectedRole && mapApiRole(data.user.role) !== expectedRole) {
+      void apiLogout();
+      clearSession();
+      return { ok: false, error: GENERIC_AUTH_ERROR, status: 401 };
+    }
+    enterSession(data);
+    return { ok: true };
+  };
+
+  const startLogin = async (userCode: string, password: string, role: UserRole): Promise<StoreResult<LoginStartResult>> => {
     try {
       const data = await apiLogin(userCode.trim(), password, role);
+      if (isLoginTokens(data)) {
+        const done = completeSignIn(data, role);
+        return done.ok ? { ok: true, data: { signedIn: true } } : { ok: false, error: done.error, status: done.status };
+      }
       if (!data?.mfaTicket) return { ok: false, error: "Sign-in could not start. Please try again." };
+      return { ok: true, data: { signedIn: false, challenge: data } };
+    } catch (e) {
+      return fail(e);
+    }
+  };
+
+  const requestLoginOtp = async (userCode: string, role: UserRole): Promise<StoreResult<OtpLoginChallenge>> => {
+    try {
+      const data = await apiRequestLoginOtp(userCode.trim(), role);
+      if (!data?.mfaTicket) return { ok: false, error: "Could not send the code. Please try again." };
       return { ok: true, data };
     } catch (e) {
       return fail(e);
@@ -827,13 +866,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   const verifyLoginOtp = async (mfaTicket: string, otp: string, expectedRole?: UserRole): Promise<StoreResult> => {
     try {
       const data = await apiVerifyOtp(mfaTicket, otp.trim());
-      if (expectedRole && mapApiRole(data.user.role) !== expectedRole) {
-        void apiLogout();
-        clearSession();
-        return { ok: false, error: "Invalid credentials or the request has expired. Please try again.", status: 401 };
-      }
-      enterSession(data);
-      return { ok: true };
+      return completeSignIn(data, expectedRole);
     } catch (e) {
       return fail(e);
     }
@@ -1830,6 +1863,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         authReady,
         apiConnected,
         startLogin,
+        requestLoginOtp,
         verifyLoginOtp,
         resendOtp,
         requestPasswordReset,

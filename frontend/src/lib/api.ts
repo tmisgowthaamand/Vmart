@@ -1,4 +1,4 @@
-import { MfaChallenge, UserRole } from "@/types/vmart";
+import { MfaChallenge, OtpLoginChallenge, UserRole } from "@/types/vmart";
 
 // ---------------------------------------------------------------------------
 // API base URL (FC-11)
@@ -41,7 +41,7 @@ export const API_ORIGIN = new URL(API_BASE_URL).origin;
 // Token storage (FC-04)
 // Access token: memory only (module variable), lost on reload by design.
 // Refresh token: HttpOnly cookie `vmart_rt` (Path=/api/auth) set by the API on
-// /auth/otp/verify and /auth/refresh. The browser never sees or stores it; auth
+// /auth/login (PasswordOrOtp mode), /auth/otp/verify and /auth/refresh. The browser never sees or stores it; auth
 // calls that need it use credentials: "include". After a reload the session is
 // restored with POST /auth/refresh {} when session meta exists.
 // ---------------------------------------------------------------------------
@@ -266,6 +266,8 @@ export interface ApiLoginResponse {
     labId?: string | null;
     outlabId?: string | null;
   };
+  /** Always false when tokens are issued (the MFA challenge shape has mfaRequired: true). */
+  mfaRequired?: boolean;
 }
 
 let refreshPromise: Promise<ApiLoginResponse | null> | null = null;
@@ -362,7 +364,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}, isRe
   const token = auth ? accessToken : null;
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  // Cookies only go to /auth/* calls that opt in (otp/verify, refresh, logout, password change).
+  // Cookies only go to /auth/* calls that opt in (login, otp/request, otp/verify, refresh, logout, password change).
   const credentials: RequestCredentials = isAuthPath && init.credentials === "include" ? "include" : "omit";
   const res = await timedFetch(
     `${API_BASE_URL}${path}`,
@@ -425,12 +427,38 @@ export function toQuery(params: Record<string, string | number | boolean | null 
 // Auth endpoints (FC-01)
 // ---------------------------------------------------------------------------
 
-/** Step 1: user ID + password. Returns an MFA ticket; the OTP is sent by SMS. No tokens. */
-export function apiLogin(userCode: string, password: string, role?: UserRole): Promise<MfaChallenge> {
-  return apiRequest<MfaChallenge>("/auth/login", {
+/** True when /auth/login returned tokens (PasswordOrOtp mode) instead of an MFA ticket. */
+export function isLoginTokens(data: MfaChallenge | ApiLoginResponse): data is ApiLoginResponse {
+  if (!data || data.mfaRequired === true) return false; // still needs the OTP step
+  return typeof (data as ApiLoginResponse).accessToken === "string" && !!(data as ApiLoginResponse).accessToken;
+}
+
+/**
+ * Password sign-in: user ID + password. PasswordOrOtp mode: returns the tokens (stored here; the API sets the
+ * HttpOnly refresh cookie). PasswordAndOtp mode: returns an MFA ticket and the OTP is sent by SMS (no tokens).
+ */
+export async function apiLogin(
+  userCode: string,
+  password: string,
+  role?: UserRole
+): Promise<MfaChallenge | ApiLoginResponse> {
+  const data = await apiRequest<MfaChallenge | ApiLoginResponse>("/auth/login", {
     method: "POST",
     auth: false,
+    credentials: "include", // PasswordOrOtp: the API sets the HttpOnly refresh cookie
     body: JSON.stringify({ userCode, password, role: toApiRole(role) }),
+  });
+  if (isLoginTokens(data)) setTokens(data.accessToken);
+  return data;
+}
+
+/** OTP sign-in (PasswordOrOtp mode): user ID only. Always returns a ticket (a decoy when the account is not valid). */
+export function apiRequestLoginOtp(userCode: string, role?: UserRole): Promise<OtpLoginChallenge> {
+  return apiRequest<OtpLoginChallenge>("/auth/otp/request", {
+    method: "POST",
+    auth: false,
+    credentials: "include",
+    body: JSON.stringify({ userCode, role: toApiRole(role) }),
   });
 }
 
