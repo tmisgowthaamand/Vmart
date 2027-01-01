@@ -289,6 +289,14 @@ if (!isDev)
     }
 }
 allowedOrigins ??= new[] { "http://localhost:3000" };
+// FC-04: credentialed CORS (refresh cookie) needs explicit origins; a wildcard is never allowed with AllowCredentials.
+if (allowedOrigins.Any(o => o.Contains('*')))
+    throw new InvalidOperationException("Cors:AllowedOrigins must list exact origins (no '*') because the API allows credentials (refresh cookie).");
+var cookieErrors = new List<string>();
+var authCookieOptions = AuthCookieOptions.From(config, isDev, allowedOrigins, cookieErrors);
+if (cookieErrors.Count > 0)
+    throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", cookieErrors));
+builder.Services.AddSingleton(authCookieOptions);
 builder.Services.AddCors(opts =>
 {
     opts.AddPolicy("VMartFrontend", p =>
@@ -401,6 +409,22 @@ app.UseExceptionHandler(errApp =>
 {
     errApp.Run(async ctx =>
     {
+        // BC-27: concurrent edits (row version) and unique-key duplicates are conflicts, not server errors.
+        var error = ctx.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+        string? conflict = error switch
+        {
+            DbUpdateConcurrencyException => "This record was changed by someone else at the same time. Reload and try again.",
+            DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } } =>
+                "A record with the same identifier already exists.",
+            _ => null
+        };
+        if (conflict != null)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status409Conflict;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.WriteAsJsonAsync(new { message = conflict });
+            return;
+        }
         ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
         ctx.Response.ContentType = "application/problem+json";
         await ctx.Response.WriteAsJsonAsync(new

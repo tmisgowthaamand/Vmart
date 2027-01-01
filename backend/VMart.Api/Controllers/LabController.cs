@@ -272,7 +272,7 @@ public class LabController : ControllerBase
         var o = await _db.MaterialOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
         if (o == null) return NotFound();
         if (o.CancelledAtUtc.HasValue) return Conflict(new { message = "This order is already cancelled." });
-        if (o.Status != 0 || o.Paid) return BadRequest(new { message = "Only unpaid Placed orders can be cancelled." });
+        if (o.Status != 0 || o.Paid) return Conflict(new { message = "Only unpaid Placed orders can be cancelled." });
         if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { o.Id }, _payOptions.PendingWindow))
             return Conflict(new { message = "A payment is currently pending for this order." });
 
@@ -281,6 +281,63 @@ public class LabController : ControllerBase
         await _audit.LogAsync(CurrentUserId, UserRoles.Lab, "CANCEL_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Total={o.Total};StockRestored=true", Ip);
         await tx.CommitAsync();
         return NoContent();
+    }
+
+    /// <summary>
+    /// Reorder proposal for one of the lab's earlier material orders (BC-18). Returns the items that are still active
+    /// and in stock with quantity = min(previous quantity, current stock) and current prices; hidden or out-of-stock
+    /// materials are listed in unavailable. No order is created: put the items in the cart and place the order as usual.
+    /// </summary>
+    [HttpPost("orders/materials/{id}/reorder")]
+    [ProducesResponseType(typeof(ReorderResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReorderResultDto>> ReorderMaterialOrder(string id)
+    {
+        var o = await _db.MaterialOrders.AsNoTracking().Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.LabId == CurrentLabId);
+        if (o == null) return NotFound();
+        var previous = o.Items.GroupBy(i => i.MaterialId).Select(g => (MaterialId: g.Key, Quantity: g.Sum(x => x.Quantity))).ToList();
+        var ids = previous.Select(p => p.MaterialId).ToList();
+        var mats = await _db.Materials.AsNoTracking().Where(m => ids.Contains(m.Id) && m.IsActive).ToDictionaryAsync(m => m.Id);
+        var items = new List<ReorderItemDto>();
+        var unavailable = new List<string>();
+        foreach (var p in previous)
+        {
+            if (!mats.TryGetValue(p.MaterialId, out var m) || m.Stock <= 0) { unavailable.Add(p.MaterialId); continue; }
+            var qty = Math.Min(p.Quantity, m.Stock);
+            items.Add(new ReorderItemDto(m.Id, m.Name, m.PackSize, p.Quantity, qty, m.Stock, m.PriceExclGst, m.GstRate, qty < p.Quantity));
+        }
+        return Ok(new ReorderResultDto(o.Id, items, unavailable));
+    }
+
+    /// <summary>
+    /// The lab's orders that can be paid online now (BC-18): not paid, not cancelled, amount due &gt; 0, pay-now window
+    /// still open, and no online payment in progress. Use the ids with POST /api/payments/initiate.
+    /// </summary>
+    [HttpGet("payable-orders")]
+    [ProducesResponseType(typeof(List<PayableOrderDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<PayableOrderDto>>> PayableOrders()
+    {
+        var labId = CurrentLabId;
+        var now = DateTime.UtcNow;
+        var mat = await _db.MaterialOrders.AsNoTracking().Where(o => o.LabId == labId && !o.Paid && o.CancelledAtUtc == null)
+            .Select(o => new { o.Id, Kind = OrderKinds.Material, o.PaymentMode, o.Total, o.OrderedAtUtc, o.PaymentExpiresAtUtc }).ToListAsync();
+        var tst = await _db.TestOrders.AsNoTracking().Where(o => o.LabId == labId && !o.Paid && o.CancelledAtUtc == null)
+            .Select(o => new { o.Id, Kind = OrderKinds.Test, o.PaymentMode, o.Total, o.OrderedAtUtc, o.PaymentExpiresAtUtc }).ToListAsync();
+        var all = mat.Concat(tst)
+            .Where(o => !(o.PaymentMode == PaymentModes.Now && o.PaymentExpiresAtUtc.HasValue && o.PaymentExpiresAtUtc <= now))
+            .ToList();
+        var ids = all.Select(o => o.Id).ToList();
+        var credits = await OrderFinance.CreditNotesByOrderAsync(_db, ids);
+        var open = ids.Count == 0 ? new HashSet<string>() : (await OrderFinance.OpenGatewayPayments(_db, ids, _payOptions.PendingWindow)
+            .SelectMany(p => p.Orders.Select(po => po.OrderId)).ToListAsync()).ToHashSet();
+        var list = all.Where(o => !open.Contains(o.Id))
+            .Select(o => new PayableOrderDto(o.Id, o.Kind, o.PaymentMode,
+                OrderFinance.AmountDueOf(false, null, o.Total, credits.TryGetValue(o.Id, out var c) ? c.ReducingDue : 0m),
+                o.OrderedAtUtc, o.PaymentExpiresAtUtc))
+            .Where(o => o.AmountDue > 0)
+            .OrderBy(o => o.OrderedAtUtc).ThenBy(o => o.Id, StringComparer.Ordinal)
+            .ToList();
+        return Ok(list);
     }
 
     /// <summary>The lab's test orders (patient details, lab prices only) with payment status, invoice number and amount due.</summary>
@@ -316,7 +373,7 @@ public class LabController : ControllerBase
         if (o == null) return NotFound();
         if (o.CancelledAtUtc.HasValue) return Conflict(new { message = "This order is already cancelled." });
         if (o.Paid || o.Samples.Any(s => s.Status != 0))
-            return BadRequest(new { message = "Only unpaid orders with all samples in Ordered status can be cancelled." });
+            return Conflict(new { message = "Only unpaid orders with all samples in Ordered status can be cancelled." });
         if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { o.Id }, _payOptions.PendingWindow))
             return Conflict(new { message = "A payment is currently pending for this order." });
 

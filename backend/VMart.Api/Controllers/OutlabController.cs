@@ -235,6 +235,7 @@ public class OutlabController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(UploadLimits.MaxRequestBytes)]
@@ -269,7 +270,7 @@ public class OutlabController : ControllerBase
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM test_orders WHERE \"Id\" = {orderId} FOR UPDATE");
         var sample = await MyReleasedSamples().FirstOrDefaultAsync(s => s.SampleId == sampleId);
         if (sample == null) return NotFound();
-        if (sample.Status < 0) return BadRequest(new { message = "Cannot upload a report for a rejected sample." });
+        if (sample.Status < 0) return Conflict(new { message = "Cannot upload a report for a rejected sample." });
         if (sample.Status < VMartConstants.SampleStatusReceived)
             return BadRequest(new { message = "Mark the sample as Received before uploading the report." });
         if (content == null && string.IsNullOrWhiteSpace(resultSummary) && string.IsNullOrWhiteSpace(sample.ResultSummary))
@@ -506,23 +507,85 @@ public class OutlabController : ControllerBase
             var t = DateTime.SpecifyKind(to.Value.Date.AddDays(1), DateTimeKind.Utc) - Ist;
             query = query.Where(x => x.o.OrderedAtUtc < t);
         }
-        if (!string.IsNullOrWhiteSpace(q))
+        var ordered = query.OrderByDescending(x => x.o.OrderedAtUtc).ThenBy(x => x.s.SampleId);
+        List<(TestSample s, TestOrder o)> list;
+        if (string.IsNullOrWhiteSpace(q))
         {
-            var pat = Paging.Contains(q);
-            query = query.Where(x => EF.Functions.ILike(x.o.PatientName, pat) || EF.Functions.ILike(x.s.SampleId, pat) || EF.Functions.ILike(x.s.TestName, pat)
-                                     || EF.Functions.ILike(x.o.SampleReference, pat) || EF.Functions.ILike(x.o.Id, pat));
+            list = (await ordered.Take(MaxExportRows + 1).ToListAsync()).Select(x => (x.s, x.o)).ToList();
         }
-        var list = await query.OrderByDescending(x => x.o.OrderedAtUtc).ThenBy(x => x.s.SampleId).Take(MaxExportRows + 1).ToListAsync();
+        else
+        {
+            // BA-12: patient name and sample reference are encrypted at rest (random nonce), so SQL cannot search them.
+            // (1) IDs and test name are matched in SQL over all of the outlab's released samples;
+            // (2) patient name and sample reference are matched in memory over the newest PatientSearchWindow samples
+            //     that pass the other filters (already tenant-filtered and bounded). Older samples are found by ID.
+            var term = q.Trim();
+            var pat = Paging.Contains(term);
+            var byId = await ordered.Where(x => EF.Functions.ILike(x.s.SampleId, pat) || EF.Functions.ILike(x.s.TestName, pat) || EF.Functions.ILike(x.o.Id, pat))
+                .Take(MaxExportRows + 1).ToListAsync();
+            var window = await ordered.Take(PatientSearchWindow).ToListAsync();
+            var byPatient = window.Where(x => x.o.PatientName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                              x.o.SampleReference.Contains(term, StringComparison.OrdinalIgnoreCase));
+            list = byId.Concat(byPatient)
+                .GroupBy(x => x.s.SampleId, StringComparer.Ordinal).Select(g => g.First())
+                .OrderByDescending(x => x.o.OrderedAtUtc).ThenBy(x => x.s.SampleId, StringComparer.Ordinal)
+                .Take(MaxExportRows + 1)
+                .Select(x => (x.s, x.o)).ToList();
+        }
         var labIds = list.Select(x => x.o.LabId).Distinct().ToList();
         var labs = await _db.Labs.AsNoTracking().Where(l => labIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => $"{l.Name}, {l.City}");
-        return list.Select(x => new TestSampleForOutlabDto(
-            x.s.SampleId, x.o.Id, x.o.OrderedAtUtc,
-            x.o.PatientName, x.o.PatientAge, x.o.PatientSex, x.o.PatientPhone,
-            x.o.SampleReference, x.o.ReferringDoctor,
-            x.s.TestName, x.s.SampleAndStorage, x.s.SacCode, x.s.GstRate, labs.GetValueOrDefault(x.o.LabId, ""),
-            x.s.OutlabRate, x.s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(x.s.Status),
-            x.s.RejectionReason, x.s.ResultSummary,
-            !string.IsNullOrEmpty(x.s.ReportStorageKey)
-        )).ToList();
+        return list.Select(x =>
+        {
+            // FO-09: once the outlab is done with the sample (report ready or rejected) the mobile is masked;
+            // the full number is available (audited) from GET samples/{sampleId}/patient-phone.
+            var masked = IsPhoneReleased(x.s.Status);
+            return new TestSampleForOutlabDto(
+                x.s.SampleId, x.o.Id, x.o.OrderedAtUtc,
+                x.o.PatientName, x.o.PatientAge, x.o.PatientSex, masked ? MaskPhone(x.o.PatientPhone) : x.o.PatientPhone,
+                x.o.SampleReference, x.o.ReferringDoctor,
+                x.s.TestName, x.s.SampleAndStorage, x.s.SacCode, x.s.GstRate, labs.GetValueOrDefault(x.o.LabId, ""),
+                x.s.OutlabRate, x.s.Status, TaxAndCsvHelpers.GetSampleStatusLabel(x.s.Status),
+                x.s.RejectionReason, x.s.ResultSummary,
+                !string.IsNullOrEmpty(x.s.ReportStorageKey),
+                masked);
+        }).ToList();
+    }
+
+    /// <summary>Newest samples searched in memory for patient name / sample reference (BA-12).</summary>
+    public const int PatientSearchWindow = 5000;
+
+    /// <summary>Report ready (4) or Rejected (-1): the outlab's work on the sample is finished.</summary>
+    private static bool IsPhoneReleased(int status) =>
+        status == VMartConstants.SampleStatusReportReady || status == VMartConstants.SampleStatusRejected;
+
+    /// <summary>98******21 (first 2 and last 2 digits). Short/empty values are fully masked.</summary>
+    internal static string MaskPhone(string? phone)
+    {
+        var p = (phone ?? string.Empty).Trim();
+        if (p.Length == 0) return string.Empty;
+        if (p.Length < 6) return new string('*', p.Length);
+        return p[..2] + new string('*', p.Length - 4) + p[^2..];
+    }
+
+    /// <summary>
+    /// FO-09: full patient mobile for one of the outlab's own released samples after it is Report ready or Rejected
+    /// (lists and exports show it masked then). Audited as REVEAL_PATIENT_PHONE; exports rate limit.
+    /// Before that point the list already shows the full number, so this endpoint also works for in-progress samples.
+    /// </summary>
+    [HttpGet("samples/{sampleId}/patient-phone")]
+    [EnableRateLimiting(RateLimitPolicies.Exports)]
+    [ProducesResponseType(typeof(PatientPhoneDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<PatientPhoneDto>> RevealPatientPhone(string sampleId)
+    {
+        var row = await (from s in MyReleasedSamples().AsNoTracking()
+                         join o in _db.TestOrders.AsNoTracking() on s.OrderId equals o.Id
+                         where s.SampleId == sampleId
+                         select new { s.SampleId, s.Status, o.Id, o.PatientPhone }).FirstOrDefaultAsync();
+        if (row == null) return NotFound();
+        await Audit("REVEAL_PATIENT_PHONE", "TestSample", row.SampleId, $"Order={row.Id};Status={row.Status}", new[] { row.SampleId, row.Id });
+        Response.Headers["Cache-Control"] = "no-store";
+        return Ok(new PatientPhoneDto(row.SampleId, row.PatientPhone));
     }
 }

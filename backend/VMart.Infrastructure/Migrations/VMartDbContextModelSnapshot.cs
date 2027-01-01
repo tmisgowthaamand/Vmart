@@ -105,6 +105,10 @@ namespace VMart.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LabId");
+
+                    b.HasIndex("OutlabId");
+
                     b.HasIndex("UserCode")
                         .IsUnique();
 
@@ -779,6 +783,10 @@ namespace VMart.Infrastructure.Migrations
                     b.Property<string>("BuyerState")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("CancelNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.Property<string>("CancelReason")
                         .HasMaxLength(40)
@@ -1651,9 +1659,24 @@ namespace VMart.Infrastructure.Migrations
 
                     b.HasIndex("OutlabId");
 
+                    b.HasIndex("TestId");
+
                     b.HasIndex("OutlabId", "Status");
 
                     b.ToTable("test_samples", (string)null);
+                });
+
+            modelBuilder.Entity("VMart.Core.Entities.AppUser", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("VMart.Core.Entities.Outlab", null)
+                        .WithMany()
+                        .HasForeignKey("OutlabId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("VMart.Core.Entities.CreditNote", b =>
@@ -1674,11 +1697,38 @@ namespace VMart.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("VMart.Core.Entities.Invoice", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("VMart.Core.Entities.InvoiceLine", b =>
                 {
                     b.HasOne("VMart.Core.Entities.Invoice", null)
                         .WithMany("Lines")
                         .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VMart.Core.Entities.LabTest", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Outlab", null)
+                        .WithMany()
+                        .HasForeignKey("OutlabId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VMart.Core.Entities.MaterialOrder", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1710,6 +1760,15 @@ namespace VMart.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("VMart.Core.Entities.Payment", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("VMart.Core.Entities.PaymentOrder", b =>
                 {
                     b.HasOne("VMart.Core.Entities.Payment", null)
@@ -1728,12 +1787,33 @@ namespace VMart.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("VMart.Core.Entities.TestOrder", b =>
+                {
+                    b.HasOne("VMart.Core.Entities.Lab", null)
+                        .WithMany()
+                        .HasForeignKey("LabId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("VMart.Core.Entities.TestSample", b =>
                 {
                     b.HasOne("VMart.Core.Entities.TestOrder", null)
                         .WithMany("Samples")
                         .HasForeignKey("OrderId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VMart.Core.Entities.Outlab", null)
+                        .WithMany()
+                        .HasForeignKey("OutlabId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VMart.Core.Entities.LabTest", null)
+                        .WithMany()
+                        .HasForeignKey("TestId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

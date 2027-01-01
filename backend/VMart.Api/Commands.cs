@@ -14,7 +14,8 @@ namespace VMart.Api;
 
 /// <summary>
 /// <c>dotnet VMart.Api.dll encrypt-pii [--dry-run]</c> (BA-12): re-writes plain legacy values encrypted with
-/// Security:PiiEncryptionKey: test_orders.PatientPhone and outlabs.BankAccountNumber. Batches of 500, each batch in its
+/// Security:PiiEncryptionKey: test_orders.PatientPhone, PatientName, ReferringDoctor, SampleReference and
+/// outlabs.BankAccountNumber. Batches of 500, each batch in its
 /// own transaction; a row is only updated while it still holds the same plain value, so the command is idempotent and
 /// safe to re-run. Writes one ENCRYPT_PII audit row. Exit code 0 = done, 2 = bad arguments.
 /// </summary>
@@ -48,17 +49,40 @@ public static class EncryptPiiCommand
         var db = scope.ServiceProvider.GetRequiredService<VMartDbContext>();
         var audit = scope.ServiceProvider.GetRequiredService<IAuditService>();
 
-        var phones = await RunTableAsync(db, dryRun,
-            () => db.Database.SqlQuery<Row>($"SELECT \"Id\" AS \"Id\", \"PatientPhone\" AS \"Value\" FROM test_orders WHERE \"PatientPhone\" <> '' AND \"PatientPhone\" NOT LIKE 'enc:v1:%' ORDER BY \"Id\" LIMIT {BatchSize}").ToListAsync(),
-            r => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE test_orders SET \"PatientPhone\" = {PiiProtector.Protect(r.Value)} WHERE \"Id\" = {r.Id} AND \"PatientPhone\" = {r.Value}"));
-        var accounts = await RunTableAsync(db, dryRun,
-            () => db.Database.SqlQuery<Row>($"SELECT \"Id\" AS \"Id\", \"BankAccountNumber\" AS \"Value\" FROM outlabs WHERE \"BankAccountNumber\" IS NOT NULL AND \"BankAccountNumber\" <> '' AND \"BankAccountNumber\" NOT LIKE 'enc:v1:%' ORDER BY \"Id\" LIMIT {BatchSize}").ToListAsync(),
-            r => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE outlabs SET \"BankAccountNumber\" = {PiiProtector.Protect(r.Value)} WHERE \"Id\" = {r.Id} AND \"BankAccountNumber\" = {r.Value}"));
+        var counts = new System.Collections.Generic.List<string>();
+        foreach (var column in TestOrderColumns)
+        {
+            var n = await RunColumnAsync(db, dryRun, "test_orders", column);
+            counts.Add($"{column}={n}");
+        }
+        var accounts = await RunColumnAsync(db, dryRun, "outlabs", "BankAccountNumber");
+        counts.Add($"BankAccountNumber={accounts}");
 
+        var summary = string.Join(";", counts);
         if (!dryRun)
-            await audit.LogAsync("SYSTEM", "System", "ENCRYPT_PII", "TestOrder", "*", $"PatientPhones={phones};BankAccounts={accounts}");
-        Console.WriteLine($"{(dryRun ? "Would encrypt" : "Encrypted")}: {phones} patient phone(s), {accounts} bank account number(s).");
+            await audit.LogAsync("SYSTEM", "System", "ENCRYPT_PII", "TestOrder", "*", summary);
+        Console.WriteLine($"{(dryRun ? "Would encrypt (first batch per column)" : "Encrypted")}: {summary.Replace(";", ", ")}.");
         return 0;
+    }
+
+    /// <summary>test_orders PII columns handled by the command (BA-12). Identifiers are constants, never user input.</summary>
+    private static readonly string[] TestOrderColumns = { "PatientPhone", "PatientName", "ReferringDoctor", "SampleReference" };
+
+    private static Task<int> RunColumnAsync(VMartDbContext db, bool dryRun, string table, string column)
+    {
+        if (!(table == "test_orders" && TestOrderColumns.Contains(column)) && !(table == "outlabs" && column == "BankAccountNumber"))
+            throw new ArgumentOutOfRangeException(nameof(column));
+        // Table/column come from the allow-list above; values are always parameters.
+#pragma warning disable EF1002
+        var select = $"SELECT \"Id\" AS \"Id\", \"{column}\" AS \"Value\" FROM {table} WHERE \"{column}\" IS NOT NULL AND \"{column}\" <> '' AND \"{column}\" NOT LIKE 'enc:v1:%' ORDER BY \"Id\" LIMIT {BatchSize}";
+        var update = $"UPDATE {table} SET \"{column}\" = @p0 WHERE \"Id\" = @p1 AND \"{column}\" = @p2";
+        return RunTableAsync(db, dryRun,
+            () => db.Database.SqlQueryRaw<Row>(select).ToListAsync(),
+            r => db.Database.ExecuteSqlRawAsync(update,
+                new Npgsql.NpgsqlParameter("p0", PiiProtector.Protect(r.Value)),
+                new Npgsql.NpgsqlParameter("p1", r.Id),
+                new Npgsql.NpgsqlParameter("p2", r.Value)));
+#pragma warning restore EF1002
     }
 
     private static async Task<int> RunTableAsync(VMartDbContext db, bool dryRun, Func<Task<System.Collections.Generic.List<Row>>> nextBatch, Func<Row, Task<int>> update)

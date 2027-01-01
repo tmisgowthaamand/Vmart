@@ -20,6 +20,9 @@ using VMart.Infrastructure.Services;
 
 namespace VMart.Api.Controllers;
 
+/// <summary>
+/// Online payments: lab-initiated gateway orders and the server-to-server gateway webhook (BC-02, BC-06).
+/// </summary>
 [ApiController]
 [Route("api/payments")]
 public class PaymentsController : ControllerBase
@@ -34,6 +37,7 @@ public class PaymentsController : ControllerBase
     private readonly PaymentGatewayOptions _options;
     private readonly ILogger<PaymentsController> _logger;
 
+    /// <summary>Creates the controller.</summary>
     public PaymentsController(VMartDbContext db, IPaymentGatewayService gateway, IAuditService audit, PaymentGatewayOptions options, ILogger<PaymentsController> logger)
     {
         _db = db;
@@ -79,7 +83,14 @@ public class PaymentsController : ControllerBase
         var orders = matOrders.Select(o => (o.Id, Kind: OrderKinds.Material, o.Total, o.PaymentMode, o.PaymentExpiresAtUtc))
             .Concat(testOrders.Select(o => (o.Id, Kind: OrderKinds.Test, o.Total, o.PaymentMode, o.PaymentExpiresAtUtc))).ToList();
         if (orders.Count != ids.Length)
-            return BadRequest(new { message = "One or more orders are invalid, cancelled, already paid, or do not belong to your lab." });
+        {
+            // BC-27: an order of this lab that is already paid or cancelled is a conflict (409); unknown/foreign ids are a bad request.
+            var known = await _db.MaterialOrders.Where(o => o.LabId == labId && ids.Contains(o.Id)).CountAsync()
+                        + await _db.TestOrders.Where(o => o.LabId == labId && ids.Contains(o.Id)).CountAsync();
+            if (known == ids.Length)
+                return Conflict(new { message = "One or more orders are already paid or cancelled." });
+            return BadRequest(new { message = "One or more orders are invalid or do not belong to your lab." });
+        }
 
         var now = DateTime.UtcNow;
         var expired = orders.Where(o => o.PaymentMode == PaymentModes.Now && o.PaymentExpiresAtUtc.HasValue && o.PaymentExpiresAtUtc <= now).Select(o => o.Id).ToList();
@@ -99,7 +110,7 @@ public class PaymentsController : ControllerBase
         var dues = orders.Select(o => (o.Id, o.Kind, Due: OrderFinance.AmountDueOf(false, null, o.Total, credits.TryGetValue(o.Id, out var c) ? c.ReducingDue : 0m))).ToList();
         var zero = dues.Where(d => d.Due <= 0).Select(d => d.Id).ToList();
         if (zero.Count > 0)
-            return BadRequest(new { message = $"Nothing is due on: {string.Join(", ", zero)}." });
+            return Conflict(new { message = $"Nothing is due on: {string.Join(", ", zero)}." });
 
         var amount = TaxAndCsvHelpers.R2(dues.Sum(d => d.Due));
         var amountPaise = (long)(amount * 100m);
@@ -343,6 +354,9 @@ public class PaymentsController : ControllerBase
     private static string Truncate(string s, int max) => s.Length > max ? s[..max] : s;
 }
 
+/// <summary>
+/// Report file download with a short-lived, single-use signed link (BC-21). No Bearer header needed.
+/// </summary>
 [ApiController]
 [Route("api/reports")]
 public class ReportsController : ControllerBase
@@ -352,6 +366,7 @@ public class ReportsController : ControllerBase
     private readonly IFileStorageService _storage;
     private readonly IAuditService _audit;
 
+    /// <summary>Creates the controller.</summary>
     public ReportsController(VMartDbContext db, ITokenService tokens, IFileStorageService storage, IAuditService audit)
     {
         _db = db;

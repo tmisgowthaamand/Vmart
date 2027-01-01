@@ -45,7 +45,7 @@ internal static class BillingSupport
             OrderFinance.PaymentStatusOf(o.Paid, o.PaymentMode, o.CancelledAtUtc, o.CancelReason),
             inv.Id, inv.Number,
             OrderFinance.AmountDueOf(o.Paid, o.CancelledAtUtc, o.Total, cn.ReducingDue),
-            cn.All, o.PaymentExpiresAtUtc, o.CancelledAtUtc);
+            cn.All, o.PaymentExpiresAtUtc, o.CancelledAtUtc, o.CancelReason, o.CancelNote);
     }
 
     public static TestOrderForLabDto MapTestOrderForLab(TestOrder o, string labName, Dictionary<string, string> outs, OrderFinanceContext f)

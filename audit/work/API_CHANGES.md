@@ -201,3 +201,142 @@ BC-01, BC-03, BC-04, BC-05, BC-06, BC-13, BC-14, BC-16, BC-19, BC-22, BC-25, BC-
 - BA-14 (partial): XML docs + `ProducesResponseType` added on the endpoints changed in this step; older untouched Admin/Outlab endpoints still lack them, so `NoWarn 1591` stays.
 - Legacy invoices (issued before this migration) keep non-GST-format numbers (`INV-MT-...`) and may have an empty seller GSTIN snapshot; they get the GSTIN filled once on first download after it is configured.
 - No automated test project exists. A throwaway console check (deleted) passed 27 checks: rounding (header = sum of lines), slabs, FY boundary at IST midnight 31 Mar/1 Apr, number format ≤ 16 chars, GSTIN checksum, state codes, amount in words, HMAC over raw body (tampered body rejected), provider validation, 120-line invoice renders 4 PDF pages. DB paths (row locks, number_series, webhook transaction) were not run against a database.
+
+
+## Step 3 — Patient data, storage, audit, catalogue rules, Client Master
+
+All JSON camelCase. List endpoints accept optional `page` + `pageSize` (max 200) and always return header `X-Total-Count` (exposed by CORS). Without page/pageSize the first 1000 rows are returned (old behaviour). Creates now return **201** with the same body as before.
+
+### Storage and encryption (BA-05, BA-12)
+- `Storage:Provider` = `Local` (default; Production needs `Storage:AllowLocalInProduction=true` on a persistent disk) | `S3` | `AzureBlob`. Every file is AES-256-GCM encrypted before storage (`Security:FileEncryptionKey`). Patient mobile and outlab bank account numbers are encrypted in the DB (`Security:PiiEncryptionKey`). Both keys required outside Development (32-byte base64). `dotnet VMart.Api.dll encrypt-pii` re-writes legacy plain values.
+- Config key names: `Storage:Provider`, `Storage:PrivateRoot`, `Storage:AllowLocalInProduction`, `Storage:S3:BucketName`, `Storage:S3:Region`, `Storage:S3:ServiceUrl`, `Storage:S3:AccessKeyId`, `Storage:S3:SecretAccessKey`, `Storage:S3:ForcePathStyle`, `Storage:S3:ServerSideEncryption`, `Storage:S3:KeyPrefix`, `Storage:AzureBlob:ConnectionString`, `Storage:AzureBlob:ContainerName`, `Security:PiiEncryptionKey`, `Security:FileEncryptionKey`, `Reports:LinkMinutes` (1-15, default 5), `ClientMaster:Enabled`, `ClientMaster:BaseUrl`, `ClientMaster:ApiKey`, `ClientMaster:ApiKeyHeader`, `ClientMaster:ClientsPath`, `ClientMaster:SyncIntervalMinutes`.
+
+### Reports (BC-08, BC-21, FC-02)
+- `GET /api/{lab|outlab|admin}/samples/{sampleId}/report-link` → `{ sampleId, url: "/api/reports/download?token=...", expiresAtUtc }`. 404 when the sample has no report FILE (summary-only reports: show `resultSummary` from the order DTO). Link lifetime 5 min, **single use** (second use → 401 "already used"). Frontend: call report-link, then fetch `API_ORIGIN + url` (no auth header needed) and save the blob, or open it in a new tab.
+- `POST /api/outlab/samples/{id}/report` (multipart `file`, `resultSummary` ≤ 4000): allowed only when status is Received (2), In testing (3) or Report ready (4, replacement). 400 "Mark the sample as Received before uploading the report." otherwise. Each file is a new version (old files kept). Response `{ sampleId, status, reportFileName, reportVersion }`. Creates a lab notification.
+- `TestSampleForOutlabDto.hasReport` now means "a report FILE exists".
+
+### Sample status (BC-23)
+- `PATCH /api/outlab/samples/{id}/status` `{ status, rejectionReason }`: status must be exactly current+1 (0→1→2→3) or -1. 4 only via upload. Rejection reason: one of `Haemolysed sample`, `Insufficient volume`, `Wrong tube`, `Temperature not kept`, `Label does not match`, or `Other: <text ≤300>`.
+
+### Outlab test review (BC-07)
+- `TestForOutlabDto` adds `awaitingReview`, `isLive`, `reviewStatus` ("Waiting for AVMLabs pricing" | "Waiting for AVMLabs review" | "Live" | "Turned off by you" | "Not offered by AVMLabs"). `isActive` = the outlab's own switch.
+- `PUT /api/outlab/my-tests/{id}` now returns 200 with `TestForOutlabDto`. Changing name/department/sample/rate of a priced test sets `awaitingReview` (not orderable until Admin approves).
+- `PATCH /api/outlab/my-tests/{id}/toggle` → `{ id, isActive, isLive }`.
+- `GET /api/outlab/templates/tests.csv` template.
+- `TestAdminDto` adds `awaitingReview`, `outlabActive`, `adminActive`, `reviewRequestedAtUtc`. `PATCH /api/admin/tests/{id}/approve` body `{ labPrice?, confirmBelowCost }` → `{ id, labPrice, margin, isActive, awaitingReview }` (409 same as price rules / not waiting). `GET /api/admin/tests?awaiting=price|review`. `PATCH /api/admin/tests/{id}/toggle` flips Admin's switch → `{ id, isActive, adminActive }`. `AdminOverviewDto` adds `testsAwaitingReview[]`, `testsAwaitingReviewCount`.
+
+### Admin additions
+- `POST /api/admin/labs/{id}/invite`, `POST /api/admin/outlabs/{id}/invite` → `PasswordInviteResult { userId, userCode, token, expiresAtUtc }` (raw token once; frontend builds `${origin}/setup-password?token=...` for Admin to copy). New labs/outlabs have NO usable password until invited.
+- `POST /api/admin/labs/sync-client-master` → `ClientMasterSyncResult { created, updated, deactivated, skipped, errors[], invites[] }`; 503 not configured; 502 unreachable.
+- `PUT /api/admin/labs/{id}`: 409 when changing name/city/state/GSTIN of a b2b lab while Client Master is configured.
+- Outlab bank details: `OutlabUpsertRequest` adds `bankAccountName`, `bankAccountNumber` (9-18 digits; null keep, "" clear), `bankIfsc`. `OutlabDto` adds `bankAccountName`, `bankAccountMasked`, `bankIfsc`, `testsAwaitingReview`.
+- Outlab documents: `GET /api/admin/outlabs/{id}/documents` → `OutlabDocumentDto[] { id, outlabId, type, title, fileName, contentType, sizeBytes, expiresOnUtc, isExpired, uploadedAtUtc, uploadedByUserId }`; `POST` same route multipart `file`, `type` (Agreement|NablCertificate|CapCertificate|Other), `title?`, `expiresOn?` (yyyy-MM-dd) → 201; `GET .../documents/{docId}/file` (audited download); `DELETE .../documents/{docId}` → 204.
+- Materials: `MaterialDto.version`; `PUT /api/admin/materials/{id}` accepts `stockAdjustment` (+/-) and `version` (409 when stale). HSN must be empty or 4/6/8 digits. Photos: `POST /api/admin/materials/{id}/photos` (multipart `file`, JPG/PNG ≤10 MB, max 5) → 201 `{ id }`; `GET /api/admin/materials/{id}/photos/{photoId}` (auth); `DELETE` same → 204. Labs: `GET /api/lab/materials/{id}/photos/{photoId}` (auth, active materials only). Photo bytes need the Bearer header: fetch as blob → object URL.
+- CSV: `GET /api/admin/templates/materials.csv`, `GET /api/admin/templates/tests.csv`. `ImportResultDto` adds `errors[] { row, message }`. Cells starting with = + - @ are rejected (not repaired). Max 5000 rows.
+- Logo: `POST /api/admin/settings/logo` (multipart `file`, PNG/JPG ≤1 MB) → `{ logoUrl: "/api/settings/logo" }`; `DELETE /api/admin/settings/logo` → 204. Public `GET /api/settings/logo` serves it. `GET /api/settings` unchanged shape (`sellerName, sellerState, logoUrl, defaultTestGstRate, defaultTestSacCode, gstSlabs, serviceGstRates`). A relative `logoUrl` must be prefixed with the API origin.
+- Audit log: `GET /api/admin/audit-logs?action=&entityType=&entityId=&userId=&itemId=&from=&to=&page=&pageSize=` → `AuditLogDto { id, userId, userRole, action, entityType, entityId, details, ipAddress, createdAtUtc, userAgent, itemIds[], changes (JSON text) }`.
+- `GET /api/admin/orders/tests?q=&status=&labId=&outlabId=&page=&pageSize=`, `GET /api/admin/orders/materials?q=&status=&labId=&page=&pageSize=`, `GET /api/admin/labs?q=&src=&page=&pageSize=`, `GET /api/admin/tests?q=&outlabId=&awaiting=&page=&pageSize=`.
+- Mobile numbers (lab, outlab, patient) must be Indian mobiles (10 digits starting 6-9; +91/0 allowed) and are stored as 10 digits.
+
+### Lab additions
+- `GET /api/lab/notifications?unreadOnly=&take=` → `NotificationDto[] { id, kind, title, message, entityType, entityId, createdAtUtc, readAtUtc }` + header `X-Unread-Count`; `PATCH /api/lab/notifications/{id}/read` → 204; `POST /api/lab/notifications/read-all` → 204.
+- `GET /api/lab/materials?q=&categoryId=&page=&pageSize=`, `GET /api/lab/tests?q=&outlabId=&page=&pageSize=`, order lists accept page/pageSize.
+
+### Outlab
+- `GET /api/outlab/samples?q=&status=&from=&to=&page=&pageSize=` (dates are IST days). `GET /api/outlab/samples/export` same filters, max 10,000 rows, audited with every sample ID. The frontend MUST use this endpoint for the order-list CSV (FO-01).
+
+### Audit (BC-09, BC-10)
+- audit_logs gains `UserAgent`, `ItemIds text[]` (IDs of every record exposed/changed), `Changes jsonb` (before/after). Every Admin create/update/toggle/import/price/settings change and every patient-data list/export/report link/download is logged.
+
+### Migration
+- `20270101081000_PatientDataStorageAudit` (not applied). Adds columns/tables above; `lab_tests.AdminActive = IsActive`, `OutlabActive = true`; existing report files become version 1. Does not touch materials, material_photos or categories. xmin row versions use the Postgres system column (no schema change).
+
+### Findings FIXED in Step 3
+BA-05 (provider code; infra pending), BA-06 (code; contract assumed, credentials pending), BA-12, BA-14 (partial: docs + export command), BC-07, BC-08 (in-app notification; SMS/e-mail provider pending), BC-09, BC-10, BC-11, BC-12, BC-15, BC-17 (partial), BC-18 (documents, invites, templates), BC-21, BC-23, BC-24, BC-26, BC-27 (201s), BC-30, FA-27.
+
+## Step 4 — Final backend hardening
+
+All JSON camelCase. Business-rule errors keep the body `{ "message": "..." }`. New DTO fields are appended with defaults.
+
+### Patient fields encrypted at rest (BA-12)
+- `test_orders.PatientName`, `ReferringDoctor`, `SampleReference` now use the same AES-256-GCM EF converter as `PatientPhone` (`Security:PiiEncryptionKey`, stored as `enc:v1:...`; plain legacy rows still read). Columns were already `text`, so no schema change.
+- Search: SQL can no longer match these columns. `GET /api/outlab/samples?q=` and `GET /api/outlab/samples/export?q=` now match (a) sample ID, order ID and test name in SQL over all of the outlab's released samples, and (b) patient name and sample reference in memory over the newest 5,000 samples that pass the other filters (status/from/to; already tenant-filtered). Older samples are found by ID. Response shapes unchanged.
+- `dotnet VMart.Api.dll encrypt-pii [--dry-run]` now also re-writes `PatientName`, `ReferringDoctor`, `SampleReference` (plus `PatientPhone`, `outlabs.BankAccountNumber` as before). Output and the `ENCRYPT_PII` audit row list a count per column. Run it once per database after deploying.
+
+### API docs (BA-14)
+- `<NoWarn>1591</NoWarn>` removed from `VMart.Api.csproj`; every controller, constructor and action has XML docs and `[ProducesResponseType]`. Release build: 0 warnings.
+- `backend/docs/openapi.json` regenerated with `dotnet VMart.Api.dll export-openapi ../docs/openapi.json` (run from `backend/VMart.Api` with the Release build): 92 paths.
+
+### Materials (BC-15)
+- `PUT /api/admin/materials/{id}`: `version` (from `GET /api/admin/materials`) is now REQUIRED. Missing → 409 `"The material version is missing. Reload the material and try again."`; stale → 409 (message unchanged). `stockAdjustment` (+/-) still preferred for stock changes.
+- `POST /api/admin/materials/import`: the Stock column is applied ONLY to new materials. For existing materials stock is left unchanged (name, category, pack size, HSN, GST, price are still updated from the file as before). When stock differed, the result `message` ends with `"Stock in the file was not applied to N existing material(s); use Edit material > stock adjustment."`. If an order changes a material during the import, the whole import returns 409 and nothing is saved. Audit details add `StockIgnoredForExisting`.
+- No material, photo, category or catalogue data was changed by code or migration.
+
+### Foreign keys (BC-17)
+- Migration `20270101101204_FinalHardeningForeignKeys` (not applied): `ON DELETE RESTRICT` FKs, added `NOT VALID` (legacy orphan rows do not fail the migration; new/changed values are checked):
+  `FK_material_orders_labs_LabId`, `FK_test_orders_labs_LabId`, `FK_invoices_labs_LabId`, `FK_payments_labs_LabId`, `FK_lab_tests_outlabs_OutlabId`, `FK_test_samples_outlabs_OutlabId`, `FK_test_samples_lab_tests_TestId` (column `TestId`), `FK_users_labs_LabId`, `FK_users_outlabs_OutlabId`.
+  `FK_test_samples_test_orders_OrderId` changed CASCADE → RESTRICT (validated; the old FK already guaranteed the data).
+  New indexes `IX_users_LabId`, `IX_users_OutlabId`, `IX_test_samples_TestId`; new column `material_orders.CancelNote varchar(300)`.
+- The generated SQL was checked: it does not touch `materials`, `material_photos` or `categories`. `has-pending-model-changes`: no changes.
+- After cleaning orphans (if any), the DBA can run `ALTER TABLE <table> VALIDATE CONSTRAINT "<name>";` per constraint.
+
+### Admin cancel, reorder, payable orders (BC-18)
+
+| Method | Route | Role | Request | Response | Status codes |
+|---|---|---|---|---|---|
+| POST | /api/admin/orders/materials/{id}/cancel | Admin | `{ "reason": "..." }` (required, 1-300, no leading = + - @) | `AdminCancelOrderResponse { id, cancelled: true, cancelledAtUtc, stockRestored: true, creditNoteId, creditNoteNumber }` | 200, 400, 404, 409 (Dispatched/Delivered, already cancelled, online payment open) |
+| POST | /api/lab/orders/materials/{id}/reorder | Lab | – | `ReorderResultDto { sourceOrderId, items: [{ materialId, name, packSize, previousQuantity, quantity, stock, priceExclGst, gstRate, capped }], unavailable: [materialId] }` | 200, 404 |
+| GET | /api/lab/payable-orders | Lab | – | `PayableOrderDto[] { id, orderKind ("m"\|"t"), paymentMode, amountDue, orderedAtUtc, paymentExpiresAtUtc }` | 200 |
+
+- Admin cancel = soft cancel like the lab cancel: stock restored, invoice keeps its number with `status = Cancelled`, `cancelReason = "CancelledByAdmin"`, reason text saved in `cancelNote`. If the order was already paid, a GST credit note (`appliedAs = "LabCredit"`) reverses the invoice lines not yet credited and its total is added to `Lab.CreditBalance`. Audited `ADMIN_CANCEL_MATERIAL_ORDER` with before/after (order, invoice, credit note).
+- Reorder creates nothing: quantity = min(previous quantity, current stock), current prices; hidden/deleted/zero-stock materials go to `unavailable`. The frontend fills the cart and places the order with the usual `POST /api/lab/orders/materials`.
+- Payable orders: the lab's unpaid, not-cancelled orders with `amountDue > 0`, whose pay-now window is still open, and with no online payment in progress. Use the ids with `POST /api/payments/initiate`. Tenant = `lab_id` claim only.
+- `MaterialOrderDto` adds `cancelReason` (`CancelledByLab` | `CancelledByAdmin` | `PaymentExpired` | null) and `cancelNote`.
+
+### Image re-encode (BC-24)
+- `POST /api/admin/materials/{id}/photos` and `POST /api/admin/settings/logo` now decode and re-encode the image with SkiaSharp (MIT licence; ImageSharp 3.x was not used because of the Six Labors Split License). EXIF/XMP/text chunks and trailing bytes are dropped; EXIF orientation is applied to the pixels; JPEG quality 90, PNG lossless; max 40 megapixels. Extension, magic-byte and size checks unchanged. New 400: `"The image could not be read or is too large (max 40 megapixels)."` (photos) / `"The logo image could not be read."` (logo). Packages: `SkiaSharp` 4.159.0 and `SkiaSharp.NativeAssets.Linux.NoDependencies` 4.159.0 (Debian container, no fontconfig needed). Existing stored photos are not rewritten.
+
+### 409 for conflicts (BC-27, partial)
+Changed from 400 to 409 (body still `{ message }`):
+- `POST /api/lab/orders/materials/{id}/cancel`: "Only unpaid Placed orders can be cancelled."
+- `POST /api/lab/orders/tests/{id}/cancel`: "Only unpaid orders with all samples in Ordered status can be cancelled."
+- `PATCH /api/admin/orders/materials/{id}/advance`: "Order is already delivered."
+- `POST /api/payments/initiate`: orders already paid or cancelled → 409 "One or more orders are already paid or cancelled." (unknown/foreign ids stay 400 "One or more orders are invalid or do not belong to your lab."); "Nothing is due on: ..." → 409.
+- `POST /api/outlab/samples/{id}/report` on a rejected sample → 409.
+- Global: any unhandled `DbUpdateConcurrencyException` → 409 `"This record was changed by someone else at the same time. Reload and try again."`; unhandled unique-key violation → 409 `"A record with the same identifier already exists."` (were 500).
+- No API versioning.
+
+### Outlab patient phone (FO-09)
+- `TestSampleForOutlabDto` (`GET /api/outlab/samples`) and the CSV export: `patientPhone` is masked (`98******21`) when the sample status is Report ready (4) or Rejected (-1). New field `patientPhoneMasked` (bool).
+- `GET /api/outlab/samples/{sampleId}/patient-phone` (Outlab, rate limit `exports` 5/min) → `PatientPhoneDto { sampleId, patientPhone }`; only the outlab's own released (credit or paid, not cancelled) samples, else 404. Audited `REVEAL_PATIENT_PHONE` with sample and order ids. `Cache-Control: no-store`.
+
+### Refresh cookie (FC-04)
+- `POST /api/auth/otp/verify` and `POST /api/auth/refresh` set cookie `vmart_rt` = refresh token: `HttpOnly; Secure; SameSite=<Auth:RefreshCookieSameSite>; Path=/api/auth; Expires=+14 days`.
+- `LoginResponse.refreshToken` is now `null` unless `Auth:ReturnRefreshTokenInBody` is true (default true in Development, false elsewhere). Mobile app: set the config to true, or keep it false and use the cookie.
+- `POST /api/auth/refresh`: body `{ "refreshToken": "..." }` still works; with an empty body or `{}` the API reads `vmart_rt`. A cookie refresh whose `Origin` header is not in `Cors:AllowedOrigins` is refused (401). A failed cookie refresh deletes the cookie. Every success rotates the token and re-sets the cookie.
+- `POST /api/auth/logout` and `POST /api/auth/password/change` delete the cookie.
+- CORS: `AllowCredentials` with the exact `Cors:AllowedOrigins` list (already set); startup now fails if an origin contains `*`.
+- Browser calls to `/api/auth/otp/verify` and `/api/auth/refresh` must use `credentials: "include"` (fetch) / `withCredentials: true`, otherwise the cookie is neither stored nor sent.
+
+### New/changed config keys (names only)
+`Auth:RefreshCookieSameSite` (`Strict` default | `Lax` | `None`; use `None` only when frontend and API are on different sites), `Auth:ReturnRefreshTokenInBody` (bool). Startup fails on other values. Added to `appsettings.json` (`RefreshCookieSameSite`) and `.env.example`.
+
+### Findings FIXED in Step 4
+BA-12 (patient name, referring doctor, sample reference), BA-14, BC-15, BC-17, BC-18 (admin cancel, reorder, payable orders), BC-24, BC-27 (partial: conflicts → 409, no versioning), FO-09 (API side), FC-04 (API side).
+
+### Findings PENDING after Step 4
+- Run `encrypt-pii` on each database after deploy; until then legacy rows stay plain (still readable, but not searchable by patient name beyond the in-memory window rule either way).
+- Validate the NOT VALID constraints after orphan clean-up (manual DBA step).
+- Search by patient name/reference only covers the newest 5,000 samples per filter set; a keyed HMAC column for exact reference search can be added later if outlabs need it.
+- Stored material photos/logo uploaded before this change keep their original metadata (not rewritten, by design: catalogue photos untouched).
+- Other 400 validation messages (e.g. sample step rules) intentionally stay 400.
+
+### What the frontend must change (Step 4)
+1. Auth: call `/api/auth/otp/verify`, `/api/auth/refresh`, `/api/auth/logout` with `credentials: "include"`; stop storing `refreshToken` (it is null outside Development); call `/api/auth/refresh` with an empty body or `{}` to refresh from the cookie; after logout/password change just clear the access token.
+2. Admin material edit: always send `version` from the last GET with `PUT /api/admin/materials/{id}`; on 409 reload the material and show the message.
+3. Admin material CSV import: show the result `message` (stock is not applied to existing materials); stock changes go through Edit material → `stockAdjustment`.
+4. Admin orders: add "Cancel order" (reason, max 300) → `POST /api/admin/orders/materials/{id}/cancel`; show `creditNoteNumber` when returned; show `cancelReason`/`cancelNote` on cancelled orders.
+5. Lab: "Reorder" button → `POST /api/lab/orders/materials/{id}/reorder`, put `items` (with `quantity`) in the cart, show `capped` and `unavailable`; "Pay" list can use `GET /api/lab/payable-orders`.
+6. Outlab: when `patientPhoneMasked` is true show the masked number with a "Show number" action → `GET /api/outlab/samples/{sampleId}/patient-phone` (handle 429).
+7. Treat 409 like 400 for showing `message` (lab cancel, advance, payment initiate, report upload on rejected sample, concurrent edits).

@@ -122,6 +122,8 @@ public static class CreditNoteApplications
 public static class CancelReasons
 {
     public const string ByLab = "CancelledByLab";
+    /// <summary>Admin cancelled the order (BC-18); the reason text is in MaterialOrder.CancelNote.</summary>
+    public const string ByAdmin = "CancelledByAdmin";
     public const string PaymentExpired = "PaymentExpired";
 }
 
@@ -374,6 +376,8 @@ public class MaterialOrder
     /// <summary>Soft cancel (BC-04). Orders are never deleted.</summary>
     public DateTime? CancelledAtUtc { get; set; }
     public string? CancelReason { get; set; }
+    /// <summary>Free-text reason of an Admin cancel (max 300, BC-18).</summary>
+    public string? CancelNote { get; set; }
     public string? PoNumber { get; set; }
     public string BuyerState { get; set; } = "Telangana";
     public decimal Subtotal { get; set; }
@@ -416,12 +420,15 @@ public class TestOrder
     public DateTime? CancelledAtUtc { get; set; }
     public string? CancelReason { get; set; }
     public string BuyerState { get; set; } = "Telangana";
+    /// <summary>Encrypted at rest (BA-12, EF value converter). Not searchable in SQL; search runs in memory on a bounded, tenant-filtered set.</summary>
     public string PatientName { get; set; } = string.Empty;
     public int PatientAge { get; set; }
     public string PatientSex { get; set; } = "Female";
     /// <summary>Encrypted at rest with AES-256-GCM (Security:PiiEncryptionKey) by an EF value converter (BA-12). Plain legacy rows still read.</summary>
     public string PatientPhone { get; set; } = string.Empty;
+    /// <summary>Encrypted at rest (BA-12, EF value converter).</summary>
     public string SampleReference { get; set; } = string.Empty;
+    /// <summary>Encrypted at rest (BA-12, EF value converter).</summary>
     public string ReferringDoctor { get; set; } = string.Empty;
     public bool PatientConsentGiven { get; set; }
     public decimal Subtotal { get; set; }

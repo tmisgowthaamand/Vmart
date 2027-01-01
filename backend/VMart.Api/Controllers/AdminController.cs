@@ -175,8 +175,9 @@ public class AdminController : ControllerBase
 
     /// <summary>
     /// Updates a material. A changed GST rate must be one of 0/5/18/40 (an existing legacy rate may be kept unchanged).
-    /// BC-15: send stockAdjustment (+/-) to change stock relative to the CURRENT value (applied under a row lock); otherwise
-    /// stock is set to the absolute value. Send version (from GET) to get 409 when someone changed the material meanwhile.
+    /// BC-15: version (from GET) is REQUIRED: 409 when it is missing or stale (someone, e.g. an order, changed the material).
+    /// Send stockAdjustment (+/-) to change stock relative to the CURRENT value (applied under a row lock); otherwise
+    /// stock is set to the absolute value (safe because the version matched).
     /// </summary>
     [HttpPut("materials/{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -189,7 +190,10 @@ public class AdminController : ControllerBase
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM materials WHERE \"Id\" = {id} FOR UPDATE");
         var m = await _db.Materials.FindAsync(id);
         if (m == null) return NotFound();
-        if (req.Version.HasValue && req.Version.Value != m.Version)
+        // BC-15: version is required, so an edit based on an old screen can never overwrite newer stock or prices.
+        if (!req.Version.HasValue)
+            return Conflict(new { message = "The material version is missing. Reload the material and try again." });
+        if (req.Version.Value != m.Version)
             return Conflict(new { message = "This material was changed by someone else (for example stock used by an order). Reload it and try again." });
         // A legacy rate (e.g. 12/28) already stored on the material may be kept unchanged; any change must use a current slab.
         if (req.GstRate != m.GstRate && !TaxAndCsvHelpers.IsAllowedGstSlab(req.GstRate))
@@ -246,9 +250,13 @@ public class AdminController : ControllerBase
         if (file.Length > UploadLimits.MaxFileBytes) return BadRequest(new { message = UploadLimits.FileTooLarge });
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (ext is not (".jpg" or ".jpeg" or ".png")) return BadRequest(new { message = "Only JPG or PNG images are allowed." });
-        await using var stream = file.OpenReadStream();
-        if (!TaxAndCsvHelpers.HasValidMagicBytes(stream, ext, out var safeContentType))
+        await using var upload = file.OpenReadStream();
+        if (!TaxAndCsvHelpers.HasValidMagicBytes(upload, ext, out var safeContentType))
             return BadRequest(new { message = "Invalid image file signature." });
+        // BC-24: store a re-encoded copy without EXIF/metadata.
+        var clean = await ReencodeImageAsync(upload, safeContentType);
+        if (clean == null) return BadRequest(new { message = "The image could not be read or is too large (max 40 megapixels)." });
+        using var stream = new MemoryStream(clean, writable: false);
 
         await using var tx = await _db.Database.BeginTransactionAsync();
         // BC-24: the photo limit is checked under a row lock on the material, so parallel uploads cannot exceed it.
@@ -265,6 +273,13 @@ public class AdminController : ControllerBase
             before: new { photoCount = photos.Count }, after: new { photoCount = photos.Count + 1, photoId = photo.Id });
         await tx.CommitAsync();
         return Created($"/api/admin/materials/{id}/photos/{photo.Id}", new { photo.Id });
+    }
+
+    private static async Task<byte[]?> ReencodeImageAsync(Stream upload, string contentType)
+    {
+        using var ms = new MemoryStream();
+        await upload.CopyToAsync(ms);
+        return ImageSanitizer.Reencode(ms.ToArray(), contentType);
     }
 
     /// <summary>A material photo (Admin sees photos of hidden materials too).</summary>
@@ -301,7 +316,9 @@ public class AdminController : ControllerBase
     /// CSV import of materials (template: GET templates/materials.csv). Max 5,000 rows, 10 MB. Rows are skipped with a row
     /// error for: formula-like cells (= + - @ tab CR), over-long fields, unknown category, HSN not 4/6/8 digits, GST rate
     /// outside 0/5/18/40 (unless equal to the existing rate), negative price/stock, invalid new material code.
-    /// Stock in the file is an absolute value; rows changed concurrently by an order return 409 (row version).
+    /// BC-15: the Stock column is applied ONLY to new materials; for existing materials it is ignored (the result message
+    /// says how many) so a file can never overwrite live stock. If an order changes a material during the import, the
+    /// whole import returns 409 and nothing is saved.
     /// </summary>
     [HttpPost("materials/import")]
     [EnableRateLimiting(RateLimitPolicies.Uploads)]
@@ -320,6 +337,7 @@ public class AdminController : ControllerBase
         var before = new List<object>();
         var touched = new List<Material>();
         var codePattern = new System.Text.RegularExpressions.Regex("^[A-Za-z0-9_-]{1,50}$");
+        var stockIgnored = 0;
         foreach (var (rowNo, rawRow) in rows)
         {
             // Support both the 8-column template (leading Material code) and the legacy 7-column layout.
@@ -346,8 +364,11 @@ public class AdminController : ControllerBase
             if (existing != null)
             {
                 if (!touched.Contains(existing)) before.Add(Snap.Material(existing));
+                // BC-15: the stock column is NOT applied to existing materials (an absolute value from a file would
+                // overwrite stock used by orders since the file was made). Change stock with PUT materials/{id} stockAdjustment.
                 existing.Name = name; existing.CategoryId = cat.Id; existing.PackSize = packSize; existing.HsnCode = hsnCode;
-                existing.GstRate = g; existing.PriceExclGst = p; existing.Stock = st; existing.UpdatedAtUtc = DateTime.UtcNow;
+                existing.GstRate = g; existing.PriceExclGst = p; existing.UpdatedAtUtc = DateTime.UtcNow;
+                if (existing.Stock != st) stockIgnored++;
                 if (!touched.Contains(existing)) touched.Add(existing);
             }
             else
@@ -359,9 +380,17 @@ public class AdminController : ControllerBase
                 touched.Add(mat);
             }
         }
-        await _db.SaveChangesAsync();
-        var result = session.Result(touched.Count);
-        await Audit("IMPORT_MATERIALS", "Material", "*", $"Rows={rows.Count};Imported={touched.Count};Skipped={session.Skipped}",
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { message = "One or more materials were changed while the file was imported (for example by an order). Nothing was imported; please import again." });
+        }
+        var result = session.Result(touched.Count,
+            stockIgnored > 0 ? $"Stock in the file was not applied to {stockIgnored} existing material(s); use Edit material > stock adjustment." : null);
+        await Audit("IMPORT_MATERIALS", "Material", "*", $"Rows={rows.Count};Imported={touched.Count};Skipped={session.Skipped};StockIgnoredForExisting={stockIgnored}",
             touched.Select(m => m.Id).ToList(), before, touched.Select(Snap.Material).ToList());
         return Ok(result);
     }
@@ -1083,13 +1112,82 @@ public class AdminController : ControllerBase
         if (o.CancelledAtUtc.HasValue) return Conflict(new { message = "This order is cancelled." });
         if (o.PaymentMode == PaymentModes.Now && !o.Paid)
             return Conflict(new { message = "Payment pending: a pay-now order can be processed only after the online payment is confirmed." });
-        if (o.Status >= 4) return BadRequest(new { message = "Order is already delivered." });
+        if (o.Status >= 4) return Conflict(new { message = "Order is already delivered." });
         var before = new { o.Status };
         o.Status++;
         await _db.SaveChangesAsync();
         await Audit("ADVANCE_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Status={o.Status}", before: before, after: new { o.Status });
         await tx.CommitAsync();
         return Ok(new { o.Id, o.Status, StatusLabel = TaxAndCsvHelpers.GetMaterialOrderStatusLabel(o.Status) });
+    }
+
+    /// <summary>
+    /// Admin soft-cancel of a material order (BC-18). Body { reason } (required, max 300). Stock is restored, the invoice
+    /// keeps its number and gets status Cancelled, and nothing is deleted. When the order was already paid, a GST credit
+    /// note of type LabCredit reverses the invoice and the amount is added to the lab's credit balance.
+    /// 409 when the order is Dispatched/Delivered, already cancelled, or an online payment is open for it. Audited with before/after.
+    /// </summary>
+    [HttpPost("orders/materials/{id}/cancel")]
+    [ProducesResponseType(typeof(AdminCancelOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<AdminCancelOrderResponse>> CancelMaterialOrder(string id, [FromBody] AdminCancelOrderRequest req)
+    {
+        var reason = (req.Reason ?? string.Empty).Trim();
+        if (reason.Length == 0) return BadRequest(new { message = "A cancellation reason is required." });
+        if (reason.Length > 300) return BadRequest(new { message = "Reason must be at most 300 characters." });
+        if (InputRules.IsFormulaLike(reason)) return BadRequest(new { message = "Reason must not start with = + - @ or a control character." });
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM material_orders WHERE \"Id\" = {id} FOR UPDATE");
+        var o = await _db.MaterialOrders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id);
+        if (o == null) return NotFound();
+        if (o.CancelledAtUtc.HasValue) return Conflict(new { message = "This order is already cancelled." });
+        if (o.Status >= 3)
+            return Conflict(new { message = $"The order is already {TaxAndCsvHelpers.GetMaterialOrderStatusLabel(o.Status)} and cannot be cancelled." });
+        if (await OrderFinance.HasOpenGatewayPaymentAsync(_db, new[] { o.Id }, _payOptions.PendingWindow))
+            return Conflict(new { message = "An online payment is in progress for this order. Wait for it to complete or expire." });
+
+        var now = DateTime.UtcNow;
+        var before = new { o.Status, o.Paid, o.PaymentMode, o.CancelledAtUtc, o.CancelReason, Stock = o.Items.Select(i => new { i.MaterialId, i.Quantity }).ToList() };
+        var invoice = await _db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.OrderId == o.Id);
+        var invoiceBefore = invoice == null ? null : new { invoice.Status, invoice.Paid };
+
+        await OrderCancellation.CancelMaterialOrderAsync(_db, o, CancelReasons.ByAdmin, now);
+        o.CancelNote = reason;
+
+        CreditNote? cn = null;
+        if (o.Paid && invoice != null)
+        {
+            // Lines not yet reversed by an earlier credit note.
+            var credited = await _db.CreditNoteLines
+                .Where(l => _db.CreditNotes.Any(c => c.Id == l.CreditNoteId && c.InvoiceId == invoice.Id))
+                .Select(l => l.SourceRef).ToListAsync();
+            var reversed = invoice.Lines.Where(l => !credited.Contains(l.SourceRef)).OrderBy(l => l.LineNo).ToList();
+            if (reversed.Count > 0)
+            {
+                var (number, fy) = await _numbers.NextCreditNoteNumberAsync(now);
+                cn = GstDocuments.BuildCreditNote(invoice, reversed, number, fy, $"Order {o.Id} cancelled by AVMLabs: {reason}",
+                    CreditNoteApplications.LabCredit, CurrentUserId, UserRoles.Admin, now);
+                _db.CreditNotes.Add(cn);
+                await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT \"Id\" FROM labs WHERE \"Id\" = {o.LabId} FOR UPDATE");
+                var lab = await _db.Labs.FirstAsync(l => l.Id == o.LabId);
+                lab.CreditBalance = TaxAndCsvHelpers.R2(lab.CreditBalance + cn.Total);
+            }
+        }
+        await _db.SaveChangesAsync();
+        await Audit("ADMIN_CANCEL_MATERIAL_ORDER", "MaterialOrder", o.Id, $"Reason={reason};CreditNote={cn?.CreditNoteNumber}",
+            new[] { o.Id }.Concat(cn != null ? new[] { cn.Id } : Array.Empty<string>()).ToList(),
+            before: new { order = before, invoice = invoiceBefore },
+            after: new
+            {
+                order = new { o.Status, o.Paid, o.CancelledAtUtc, o.CancelReason, o.CancelNote, StockRestored = true },
+                invoice = invoice == null ? null : new { invoice.Status, invoice.Paid },
+                creditNote = cn == null ? null : new { cn.Id, cn.CreditNoteNumber, cn.Total, cn.AppliedAs }
+            });
+        await tx.CommitAsync();
+        return Ok(new AdminCancelOrderResponse(o.Id, true, now, true, cn?.Id, cn?.CreditNoteNumber));
     }
 
     /// <summary>
@@ -1338,8 +1436,12 @@ public class AdminController : ControllerBase
         if (file.Length > UploadLimits.MaxLogoBytes) return BadRequest(new { message = "The logo must not exceed 1 MB." });
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (ext is not (".png" or ".jpg" or ".jpeg")) return BadRequest(new { message = "Only PNG or JPG logos are allowed." });
-        await using var stream = file.OpenReadStream();
-        if (!TaxAndCsvHelpers.HasValidMagicBytes(stream, ext, out var contentType)) return BadRequest(new { message = "Invalid image file signature." });
+        await using var upload = file.OpenReadStream();
+        if (!TaxAndCsvHelpers.HasValidMagicBytes(upload, ext, out var contentType)) return BadRequest(new { message = "Invalid image file signature." });
+        // BC-24: store a re-encoded copy without EXIF/metadata.
+        var clean = await ReencodeImageAsync(upload, contentType);
+        if (clean == null) return BadRequest(new { message = "The logo image could not be read." });
+        using var stream = new MemoryStream(clean, writable: false);
 
         var before = await _db.AppSettings.AsNoTracking().Where(s => s.Key == "LogoUrl" || s.Key == SettingsController.LogoStorageKeySetting)
             .ToDictionaryAsync(s => s.Key, s => s.Value);

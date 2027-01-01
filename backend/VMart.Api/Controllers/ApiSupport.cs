@@ -18,6 +18,71 @@ namespace VMart.Api.Controllers;
 /// <param name="Ttl">Link lifetime.</param>
 public sealed record ReportLinkOptions(TimeSpan Ttl);
 
+/// <summary>
+/// Refresh-token cookie settings (FC-04). The refresh token is set as the HttpOnly, Secure cookie <see cref="CookieName"/>
+/// (Path /api/auth) by /api/auth/otp/verify and /api/auth/refresh, read by /refresh when the body has no token, and
+/// deleted by /logout. Auth:RefreshCookieSameSite = Strict (default) | Lax | None (None only when the frontend is on
+/// another site; always Secure). Auth:ReturnRefreshTokenInBody (default true in Development, false elsewhere) keeps the
+/// token in the JSON body for the mobile app.
+/// </summary>
+public sealed class AuthCookieOptions
+{
+    /// <summary>Cookie name.</summary>
+    public const string CookieName = "vmart_rt";
+    /// <summary>Cookie path (only auth endpoints receive it).</summary>
+    public const string CookiePath = "/api/auth";
+    /// <summary>Refresh token lifetime (matches the stored refresh token).</summary>
+    public static readonly TimeSpan Lifetime = TimeSpan.FromDays(14);
+
+    /// <summary>SameSite mode of the cookie.</summary>
+    public SameSiteMode SameSite { get; init; } = SameSiteMode.Strict;
+    /// <summary>When true the refresh token is also returned in the JSON body.</summary>
+    public bool ReturnRefreshTokenInBody { get; init; }
+    /// <summary>CORS origins; a cookie-based refresh with an Origin header outside this list is refused.</summary>
+    public IReadOnlyCollection<string> AllowedOrigins { get; init; } = Array.Empty<string>();
+
+    /// <summary>Reads and validates the settings; errors are added to <paramref name="errors"/>.</summary>
+    public static AuthCookieOptions From(Microsoft.Extensions.Configuration.IConfiguration config, bool isDevelopment, IReadOnlyCollection<string> origins, List<string> errors)
+    {
+        var raw = (config["Auth:RefreshCookieSameSite"] ?? "").Trim();
+        var sameSite = SameSiteMode.Strict;
+        if (raw.Length > 0)
+        {
+            if (string.Equals(raw, "Strict", StringComparison.OrdinalIgnoreCase)) sameSite = SameSiteMode.Strict;
+            else if (string.Equals(raw, "Lax", StringComparison.OrdinalIgnoreCase)) sameSite = SameSiteMode.Lax;
+            else if (string.Equals(raw, "None", StringComparison.OrdinalIgnoreCase)) sameSite = SameSiteMode.None;
+            else errors.Add("Auth:RefreshCookieSameSite must be Strict, Lax or None.");
+        }
+        var inBody = isDevelopment;
+        var rawBody = config["Auth:ReturnRefreshTokenInBody"];
+        if (!string.IsNullOrWhiteSpace(rawBody))
+        {
+            if (bool.TryParse(rawBody, out var b)) inBody = b;
+            else errors.Add("Auth:ReturnRefreshTokenInBody must be true or false.");
+        }
+        return new AuthCookieOptions { SameSite = sameSite, ReturnRefreshTokenInBody = inBody, AllowedOrigins = origins };
+    }
+
+    /// <summary>Cookie options for set and delete (same path/flags so the browser matches the cookie).</summary>
+    public CookieOptions Build(DateTimeOffset? expires) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSite,
+        Path = CookiePath,
+        IsEssential = true,
+        Expires = expires
+    };
+
+    /// <summary>True when the request has no Origin header (same-origin/non-browser) or an allowed one.</summary>
+    public bool IsOriginAllowed(HttpRequest request)
+    {
+        var origin = request.Headers.Origin.ToString();
+        if (string.IsNullOrEmpty(origin)) return true;
+        return AllowedOrigins.Any(o => string.Equals(o, origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 /// <summary>Upload size limits (BC-30): multipart request up to 11 MB, file up to 10 MB (checked with a clear message).</summary>
 public static class UploadLimits
 {

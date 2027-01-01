@@ -93,6 +93,9 @@ public class VMartDbContext : DbContext
             e.HasIndex(x => x.UserCode).IsUnique();
             e.Property(x => x.UserCode).HasMaxLength(100);
             e.Property(x => x.Role).HasMaxLength(20);
+            // BC-17: referential integrity (created NOT VALID in the migration so legacy orphans do not block it).
+            e.HasOne<Lab>().WithMany().HasForeignKey(x => x.LabId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Outlab>().WithMany().HasForeignKey(x => x.OutlabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<RefreshToken>(e =>
@@ -186,6 +189,7 @@ public class VMartDbContext : DbContext
             e.Property(x => x.GstRate).HasPrecision(5, 2);
             e.Property(x => x.OutlabRate).HasPrecision(18, 2);
             e.Property(x => x.LabPrice).HasPrecision(18, 2);
+            e.HasOne<Outlab>().WithMany().HasForeignKey(x => x.OutlabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<MaterialOrder>(e =>
@@ -199,12 +203,14 @@ public class VMartDbContext : DbContext
             e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
             e.Property(x => x.PaymentMode).HasMaxLength(10);
             e.Property(x => x.CancelReason).HasMaxLength(40);
+            e.Property(x => x.CancelNote).HasMaxLength(300);
             e.Property(x => x.Subtotal).HasPrecision(18, 2);
             e.Property(x => x.Cgst).HasPrecision(18, 2);
             e.Property(x => x.Sgst).HasPrecision(18, 2);
             e.Property(x => x.Igst).HasPrecision(18, 2);
             e.Property(x => x.Total).HasPrecision(18, 2);
             e.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Lab>().WithMany().HasForeignKey(x => x.LabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<MaterialOrderItem>(e =>
@@ -225,8 +231,12 @@ public class VMartDbContext : DbContext
             e.HasIndex(x => new { x.LabId, x.OrderedAtUtc });
             e.HasIndex(x => x.OrderedAtUtc);
             e.Property(x => x.Version).IsRowVersion();
-            // BA-12: patient mobile encrypted at rest; plain legacy values are still read (encrypt-pii re-writes them).
+            // BA-12: patient mobile, name, referring doctor and sample reference encrypted at rest (AES-256-GCM, random
+            // nonce, so no SQL search/sort on them); plain legacy values are still read (encrypt-pii re-writes them).
             e.Property(x => x.PatientPhone).HasConversion(PiiConverter);
+            e.Property(x => x.PatientName).HasConversion(PiiConverter);
+            e.Property(x => x.ReferringDoctor).HasConversion(PiiConverter);
+            e.Property(x => x.SampleReference).HasConversion(PiiConverter);
             e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
             e.Property(x => x.PaymentMode).HasMaxLength(10);
             e.Property(x => x.CancelReason).HasMaxLength(40);
@@ -235,7 +245,9 @@ public class VMartDbContext : DbContext
             e.Property(x => x.Sgst).HasPrecision(18, 2);
             e.Property(x => x.Igst).HasPrecision(18, 2);
             e.Property(x => x.Total).HasPrecision(18, 2);
-            e.HasMany(x => x.Samples).WithOne().HasForeignKey(s => s.OrderId).OnDelete(DeleteBehavior.Cascade);
+            // BC-17: orders are never deleted (soft cancel), so deleting an order must not silently delete its samples.
+            e.HasMany(x => x.Samples).WithOne().HasForeignKey(s => s.OrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Lab>().WithMany().HasForeignKey(x => x.LabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<TestSample>(e =>
@@ -249,6 +261,8 @@ public class VMartDbContext : DbContext
             e.Property(x => x.GstRate).HasPrecision(5, 2);
             e.Property(x => x.LabPrice).HasPrecision(18, 2);
             e.Property(x => x.OutlabRate).HasPrecision(18, 2);
+            e.HasOne<Outlab>().WithMany().HasForeignKey(x => x.OutlabId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<LabTest>().WithMany().HasForeignKey(x => x.TestId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Invoice>(e =>
@@ -271,6 +285,7 @@ public class VMartDbContext : DbContext
             e.Property(x => x.Igst).HasPrecision(18, 2);
             e.Property(x => x.Total).HasPrecision(18, 2);
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Lab>().WithMany().HasForeignKey(x => x.LabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<InvoiceLine>(e =>
@@ -354,6 +369,7 @@ public class VMartDbContext : DbContext
             e.Property(x => x.Status).HasMaxLength(24);
             e.Property(x => x.Reference).HasMaxLength(100);
             e.HasMany(x => x.Orders).WithOne().HasForeignKey(o => o.PaymentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Lab>().WithMany().HasForeignKey(x => x.LabId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<PaymentOrder>(e =>

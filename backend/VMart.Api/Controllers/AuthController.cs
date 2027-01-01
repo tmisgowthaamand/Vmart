@@ -53,11 +53,13 @@ public class AuthController : ControllerBase
     private readonly IHostEnvironment _env;
     private readonly ISecretHasher _hasher;
     private readonly AuthUserCodeRateLimiter _userLimiter;
+    private readonly AuthCookieOptions _cookie;
 
     /// <summary>Creates the controller.</summary>
     public AuthController(VMartDbContext db, ITokenService tokens, IOtpSender otp, IAuditService audit, IHostEnvironment env,
-        ISecretHasher hasher, AuthUserCodeRateLimiter userLimiter)
+        ISecretHasher hasher, AuthUserCodeRateLimiter userLimiter, AuthCookieOptions cookie)
     {
+        _cookie = cookie;
         _db = db;
         _tokens = tokens;
         _otp = otp;
@@ -220,7 +222,7 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>Step 2 of sign-in: verify the MFA ticket + OTP and issue the access and refresh tokens.</summary>
-    /// <response code="200">Signed in. Body: { accessToken, refreshToken, expiresAtUtc, user }.</response>
+    /// <response code="200">Signed in. Body: { accessToken, refreshToken (null unless Auth:ReturnRefreshTokenInBody), expiresAtUtc, user }; the refresh token is also set as the HttpOnly vmart_rt cookie (Path /api/auth).</response>
     /// <response code="401">Generic failure (bad/expired ticket or OTP, locked, inactive).</response>
     [AllowAnonymous]
     [HttpPost("otp/verify")]
@@ -253,8 +255,18 @@ public class AuthController : ControllerBase
         await ResetFailuresAsync(user.Id);
         var response = await IssueTokensAsync(user);
         await _audit.LogAsync(user.Id, user.Role, "LOGIN", "User", user.Id, $"UserCode={user.UserCode};MFA=sms-otp", Ip);
-        return Ok(response);
+        return Ok(WithRefreshCookie(response));
     }
+
+    /// <summary>FC-04: sets the vmart_rt cookie and removes the token from the body unless Auth:ReturnRefreshTokenInBody.</summary>
+    private LoginResponse WithRefreshCookie(LoginResponse response)
+    {
+        Response.Cookies.Append(AuthCookieOptions.CookieName, response.RefreshToken!, _cookie.Build(DateTimeOffset.UtcNow.Add(AuthCookieOptions.Lifetime)));
+        return _cookie.ReturnRefreshTokenInBody ? response : response with { RefreshToken = null };
+    }
+
+    private void DeleteRefreshCookie() =>
+        Response.Cookies.Delete(AuthCookieOptions.CookieName, _cookie.Build(null));
 
     /// <summary>Set the first password with a one-time invite token (created by Admin or the bootstrap command).</summary>
     /// <response code="200">Password set; sign in with the new password.</response>
@@ -396,19 +408,43 @@ public class AuthController : ControllerBase
             return BadRequest(new MessageResponse("New password must be different from the current password."));
 
         await SetNewPasswordAsync(user, req.NewPassword, "PASSWORD_CHANGE");
+        DeleteRefreshCookie();
         return Ok(new MessageResponse("Password changed. Please sign in again."));
     }
 
-    /// <summary>Exchange a valid refresh token for a new access + refresh token pair (rotation with reuse detection).</summary>
+    /// <summary>
+    /// Exchange a valid refresh token for a new access + refresh token pair (rotation with reuse detection).
+    /// The token is taken from the body, or from the HttpOnly vmart_rt cookie when the body has none (FC-04; a
+    /// cookie refresh with an Origin header outside Cors:AllowedOrigins is refused). The new token is set as the cookie.
+    /// </summary>
     [AllowAnonymous]
     [HttpPost("refresh")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Refresh([FromBody] RefreshRequest req)
+    public async Task<IActionResult> Refresh([FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RefreshRequest? req)
     {
-        var hash = _tokens.HashToken(req.RefreshToken);
+        var raw = req?.RefreshToken;
+        var fromCookie = false;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            raw = Request.Cookies[AuthCookieOptions.CookieName];
+            fromCookie = true;
+            if (string.IsNullOrWhiteSpace(raw) || raw.Length > 256 || !_cookie.IsOriginAllowed(Request)) return AuthFailed();
+        }
+        var result = await RefreshCoreAsync(raw);
+        if (result == null)
+        {
+            if (fromCookie) DeleteRefreshCookie();
+            return AuthFailed();
+        }
+        return Ok(WithRefreshCookie(result));
+    }
+
+    private async Task<LoginResponse?> RefreshCoreAsync(string rawToken)
+    {
+        var hash = _tokens.HashToken(rawToken);
         var stored = await _db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash);
-        if (stored == null) return AuthFailed();
+        if (stored == null) return null;
         if (stored.IsRevoked)
         {
             // Reuse detection: revoke all active tokens for this user
@@ -416,30 +452,33 @@ public class AuthController : ControllerBase
             foreach (var t in allActive) t.IsRevoked = true;
             await _db.SaveChangesAsync();
             await _audit.LogAsync(stored.UserId, "Unknown", "REFRESH_REUSE_DETECTED", "User", stored.UserId, $"Revoked={allActive.Count}", Ip);
-            return AuthFailed();
+            return null;
         }
         if (stored.ExpiresAtUtc <= DateTime.UtcNow)
-            return AuthFailed();
+            return null;
 
         var user = await _db.Users.FindAsync(stored.UserId);
         if (user == null || !user.IsActive || IsLocked(user) || !await IsEntityActiveAsync(user))
         {
             if (user != null)
                 await _audit.LogAsync(user.Id, user.Role, IsLocked(user) ? "LOGIN_BLOCKED_LOCKED" : "LOGIN_BLOCKED_INACTIVE", "User", user.Id, "Refresh", Ip);
-            return AuthFailed();
+            return null;
         }
 
         var revoked = await _db.RefreshTokens
             .Where(t => t.Id == stored.Id && !t.IsRevoked)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true));
         if (revoked == 0)
-            return AuthFailed();
+            return null;
 
         await _audit.LogAsync(user.Id, user.Role, "TOKEN_REFRESH", "User", user.Id, null, Ip);
-        return Ok(await IssueTokensAsync(user));
+        return await IssueTokensAsync(user);
     }
 
-    /// <summary>Sign out everywhere: revokes all refresh tokens and invalidates all issued access tokens (token version bump).</summary>
+    /// <summary>
+    /// Sign out everywhere: revokes all refresh tokens and invalidates all issued access tokens (token version bump).
+    /// Also deletes the vmart_rt refresh cookie (FC-04).
+    /// </summary>
     [Authorize]
     [HttpPost("logout")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -447,6 +486,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Logout()
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        DeleteRefreshCookie();
         var revoked = await RevokeAllSessionsAsync(userId);
         await _audit.LogAsync(userId, User.FindFirstValue(ClaimTypes.Role) ?? "Unknown", "LOGOUT", "User", userId, $"Revoked={revoked}", Ip);
         return NoContent();

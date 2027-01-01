@@ -73,7 +73,8 @@ public record PasswordInviteResult(
     DateTime ExpiresAtUtc
 );
 
-public record RefreshRequest([Required, MaxLength(256)] string RefreshToken);
+/// <summary>FC-04: RefreshToken may be omitted (or the body left empty) when the browser sends the vmart_rt cookie.</summary>
+public record RefreshRequest([MaxLength(256)] string? RefreshToken = null);
 
 public record UserProfileDto(
     string Id,
@@ -86,7 +87,8 @@ public record UserProfileDto(
 
 public record LoginResponse(
     string AccessToken,
-    string RefreshToken,
+    /// <summary>FC-04: null unless Auth:ReturnRefreshTokenInBody is true; browsers get it as the HttpOnly vmart_rt cookie.</summary>
+    string? RefreshToken,
     DateTime ExpiresAtUtc,
     UserProfileDto User
 );
@@ -132,8 +134,55 @@ public record MaterialUpsertRequest(
     [Range(0, 10000000)] int Stock,
     /// <summary>Update only: +/- change applied to the CURRENT stock under a row lock (BC-15). Result must stay &gt;= 0.</summary>
     [Range(-10000000, 10000000)] int? StockAdjustment = null,
-    /// <summary>Update only: the version from GET. When sent and stale, the update returns 409.</summary>
+    /// <summary>Update: REQUIRED, the version from GET (409 when missing or stale, BC-15). Ignored on create.</summary>
     uint? Version = null
+);
+
+/// <summary>Admin cancel of a material order (BC-18).</summary>
+public record AdminCancelOrderRequest([Required, MaxLength(300)] string Reason);
+
+/// <summary>Result of an Admin material-order cancel.</summary>
+public record AdminCancelOrderResponse(
+    string Id,
+    bool Cancelled,
+    DateTime CancelledAtUtc,
+    bool StockRestored,
+    /// <summary>Set when the order was already paid: a LabCredit credit note was issued for the full invoice.</summary>
+    string? CreditNoteId,
+    string? CreditNoteNumber
+);
+
+/// <summary>One line of a reorder proposal (BC-18). No order is created.</summary>
+public record ReorderItemDto(
+    string MaterialId,
+    string Name,
+    string PackSize,
+    int PreviousQuantity,
+    /// <summary>Quantity that can be ordered now: min(previous quantity, current stock).</summary>
+    int Quantity,
+    int Stock,
+    decimal PriceExclGst,
+    decimal GstRate,
+    bool Capped
+);
+
+/// <summary>Reorder proposal for a previous material order: orderable items with capped quantities and the ones left out.</summary>
+public record ReorderResultDto(
+    string SourceOrderId,
+    List<ReorderItemDto> Items,
+    /// <summary>Material IDs that are hidden, deleted or out of stock.</summary>
+    List<string> Unavailable
+);
+
+/// <summary>An order of the lab that can be paid now (BC-18): unpaid, not cancelled, something due, pay-now window open, no open online payment.</summary>
+public record PayableOrderDto(
+    string Id,
+    /// <summary>"m" material | "t" test.</summary>
+    string OrderKind,
+    string PaymentMode,
+    decimal AmountDue,
+    DateTime OrderedAtUtc,
+    DateTime? PaymentExpiresAtUtc
 );
 
 // ---------- Labs & Outlabs ----------
@@ -345,7 +394,11 @@ public record MaterialOrderDto(
     /// <summary>Sum of credit notes issued against this order.</summary>
     decimal CreditNoted = 0,
     DateTime? PaymentExpiresAtUtc = null,
-    DateTime? CancelledAtUtc = null
+    DateTime? CancelledAtUtc = null,
+    /// <summary>"CancelledByLab" | "CancelledByAdmin" | "PaymentExpired" (null when not cancelled).</summary>
+    string? CancelReason = null,
+    /// <summary>Admin's cancellation reason text (BC-18).</summary>
+    string? CancelNote = null
 );
 
 public record PatientInfoInput(
@@ -467,8 +520,13 @@ public record TestSampleForOutlabDto(
     string StatusLabel,
     string? RejectionReason,
     string ResultSummary,
-    bool HasReport
+    bool HasReport,
+    /// <summary>FO-09: true when PatientPhone is masked (98******21) because the sample is Report ready or Rejected.</summary>
+    bool PatientPhoneMasked = false
 );
+
+/// <summary>Full patient mobile of one sample (FO-09, audited REVEAL_PATIENT_PHONE).</summary>
+public record PatientPhoneDto(string SampleId, string PatientPhone);
 
 /// <summary>
 /// Status must be exactly current + 1 (0 Ordered -&gt; 1 Collected -&gt; 2 Received -&gt; 3 In testing), or -1 to reject.

@@ -382,7 +382,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Updates a material. A changed GST rate must be one of 0/5/18/40 (an existing legacy rate may be kept unchanged).\r\nBC-15: send stockAdjustment (+/-) to change stock relative to the CURRENT value (applied under a row lock); otherwise\r\nstock is set to the absolute value. Send version (from GET) to get 409 when someone changed the material meanwhile.",
+        "summary": "Updates a material. A changed GST rate must be one of 0/5/18/40 (an existing legacy rate may be kept unchanged).\r\nBC-15: version (from GET) is REQUIRED: 409 when it is missing or stale (someone, e.g. an order, changed the material).\r\nSend stockAdjustment (+/-) to change stock relative to the CURRENT value (applied under a row lock); otherwise\r\nstock is set to the absolute value (safe because the version matched).",
         "parameters": [
           {
             "name": "id",
@@ -944,7 +944,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "CSV import of materials (template: GET templates/materials.csv). Max 5,000 rows, 10 MB. Rows are skipped with a row\r\nerror for: formula-like cells (= + - @ tab CR), over-long fields, unknown category, HSN not 4/6/8 digits, GST rate\r\noutside 0/5/18/40 (unless equal to the existing rate), negative price/stock, invalid new material code.\r\nStock in the file is an absolute value; rows changed concurrently by an order return 409 (row version).",
+        "summary": "CSV import of materials (template: GET templates/materials.csv). Max 5,000 rows, 10 MB. Rows are skipped with a row\r\nerror for: formula-like cells (= + - @ tab CR), over-long fields, unknown category, HSN not 4/6/8 digits, GST rate\r\noutside 0/5/18/40 (unless equal to the existing rate), negative price/stock, invalid new material code.\r\nBC-15: the Stock column is applied ONLY to new materials; for existing materials it is ignored (the result message\r\nsays how many) so a file can never overwrite live stock. If an order changes a material during the import, the\r\nwhole import returns 409 and nothing is saved.",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -4225,6 +4225,165 @@
         }
       }
     },
+    "/api/admin/orders/materials/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin soft-cancel of a material order (BC-18). Body { reason } (required, max 300). Stock is restored, the invoice\r\nkeeps its number and gets status Cancelled, and nothing is deleted. When the order was already paid, a GST credit\r\nnote of type LabCredit reverses the invoice and the amount is added to the lab's credit balance.\r\n409 when the order is Dispatched/Delivered, already cancelled, or an online payment is open for it. Audited with before/after.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCancelOrderRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCancelOrderRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCancelOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCancelOrderResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCancelOrderResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCancelOrderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/orders/{kind}/{id}/record-payment": {
       "patch": {
         "tags": [
@@ -5694,7 +5853,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in. Body: { accessToken, refreshToken, expiresAtUtc, user }.",
+            "description": "Signed in. Body: { accessToken, refreshToken (null unless Auth:ReturnRefreshTokenInBody), expiresAtUtc, user }; the refresh token is also set as the HttpOnly vmart_rt cookie (Path /api/auth).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5967,7 +6126,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Exchange a valid refresh token for a new access + refresh token pair (rotation with reuse detection).",
+        "summary": "Exchange a valid refresh token for a new access + refresh token pair (rotation with reuse detection).\r\nThe token is taken from the body, or from the HttpOnly vmart_rt cookie when the body has none (FC-04; a\r\ncookie refresh with an Origin header outside Cors:AllowedOrigins is refused). The new token is set as the cookie.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6016,7 +6175,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Sign out everywhere: revokes all refresh tokens and invalidates all issued access tokens (token version bump).",
+        "summary": "Sign out everywhere: revokes all refresh tokens and invalidates all issued access tokens (token version bump).\r\nAlso deletes the vmart_rt refresh cookie (FC-04).",
         "responses": {
           "204": {
             "description": "No Content"
@@ -7049,6 +7208,185 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lab/orders/materials/{id}/reorder": {
+      "post": {
+        "tags": [
+          "Lab"
+        ],
+        "summary": "Reorder proposal for one of the lab's earlier material orders (BC-18). Returns the items that are still active\r\nand in stock with quantity = min(previous quantity, current stock) and current prices; hidden or out-of-stock\r\nmaterials are listed in unavailable. No order is created: put the items in the cart and place the order as usual.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReorderResultDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReorderResultDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReorderResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lab/payable-orders": {
+      "get": {
+        "tags": [
+          "Lab"
+        ],
+        "summary": "The lab's orders that can be paid online now (BC-18): not paid, not cancelled, amount due > 0, pay-now window\r\nstill open, and no online payment in progress. Use the ids with POST /api/payments/initiate.",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayableOrderDto"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayableOrderDto"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayableOrderDto"
+                  }
                 }
               }
             }
@@ -8707,6 +9045,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -9395,6 +9753,126 @@
         }
       }
     },
+    "/api/outlab/samples/{sampleId}/patient-phone": {
+      "get": {
+        "tags": [
+          "Outlab"
+        ],
+        "summary": "FO-09: full patient mobile for one of the outlab's own released samples after it is Report ready or Rejected\r\n(lists and exports show it masked then). Audited as REVEAL_PATIENT_PHONE; exports rate limit.\r\nBefore that point the list already shows the full number, so this endpoint also works for in-progress samples.",
+        "parameters": [
+          {
+            "name": "sampleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientPhoneDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientPhoneDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientPhoneDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/payments/initiate": {
       "post": {
         "tags": [
@@ -9798,6 +10276,44 @@
   },
   "components": {
     "schemas": {
+      "AdminCancelOrderRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminCancelOrderResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelled": {
+            "type": "boolean"
+          },
+          "cancelledAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stockRestored": {
+            "type": "boolean"
+          },
+          "creditNoteId": {
+            "type": "string",
+            "nullable": true
+          },
+          "creditNoteNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "AdminOverviewDto": {
         "type": "object",
         "properties": {
@@ -10536,6 +11052,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelNote": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -11127,6 +11651,51 @@
         },
         "additionalProperties": false
       },
+      "PatientPhoneDto": {
+        "type": "object",
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "nullable": true
+          },
+          "patientPhone": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayableOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "orderKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "amountDue": {
+            "type": "number",
+            "format": "double"
+          },
+          "orderedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paymentExpiresAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "PaymentDto": {
         "type": "object",
         "properties": {
@@ -11394,6 +11963,71 @@
         "properties": {
           "refreshToken": {
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReorderItemDto": {
+        "type": "object",
+        "properties": {
+          "materialId": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "packSize": {
+            "type": "string",
+            "nullable": true
+          },
+          "previousQuantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stock": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "priceExclGst": {
+            "type": "number",
+            "format": "double"
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "double"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReorderResultDto": {
+        "type": "object",
+        "properties": {
+          "sourceOrderId": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReorderItemDto"
+            },
+            "nullable": true
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
             "nullable": true
           }
         },
@@ -12003,6 +12637,9 @@
             "nullable": true
           },
           "hasReport": {
+            "type": "boolean"
+          },
+          "patientPhoneMasked": {
             "type": "boolean"
           }
         },
