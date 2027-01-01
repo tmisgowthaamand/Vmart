@@ -57,7 +57,18 @@ export function OrderDetailModal({
 
       {cancelled && (
         <p className="mb-3 rounded-lg bg-[var(--tint)] px-3 py-2 text-sm font-semibold text-[var(--bad)]">
-          Cancelled{order.cancelledAt ? ` on ${formatDateTime(order.cancelledAt)}` : ""}. The invoice number is kept and marked cancelled.
+          Cancelled
+          {order.k === "m" && order.cancelReason === "CancelledByAdmin"
+            ? " by AVMLabs"
+            : order.k === "m" && order.cancelReason === "CancelledByLab"
+            ? " by the lab"
+            : order.k === "m" && order.cancelReason === "PaymentExpired"
+            ? " (payment time ran out)"
+            : ""}
+          {order.cancelledAt ? ` on ${formatDateTime(order.cancelledAt)}` : ""}. The invoice number is kept and marked cancelled.
+          {order.k === "m" && order.cancelNote && (
+            <span className="mt-1 block font-normal text-[var(--ink)]">Reason: {order.cancelNote}</span>
+          )}
         </p>
       )}
 

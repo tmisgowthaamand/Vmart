@@ -223,6 +223,8 @@ export interface MaterialOrder extends OrderBilling {
   how?: string;
   po?: string;
   it: MaterialOrderItem[];
+  cancelReason?: MaterialCancelReason | null;
+  cancelNote?: string | null;
 }
 
 export interface PatientInfo {
@@ -233,6 +235,10 @@ export interface PatientInfo {
   ref: string;
   dr: string;
   ok?: boolean;
+  /** Outlab only (FO-09): ph is masked; reveal with revealPatientPhone(phSampleId). */
+  phMasked?: boolean;
+  /** Outlab only: a sample of this order to use for the phone reveal. */
+  phSampleId?: string;
 }
 
 export interface TestSample {
@@ -455,6 +461,58 @@ export interface MaterialOrderDto extends OrderBillingDto {
   poNumber?: string | null;
   totals: OrderTotalsDto;
   items: MaterialOrderItemDto[];
+  cancelReason?: MaterialCancelReason | null;
+  /** Admin's reason text when cancelReason = CancelledByAdmin. */
+  cancelNote?: string | null;
+}
+
+export type MaterialCancelReason = "CancelledByLab" | "CancelledByAdmin" | "PaymentExpired";
+
+/** POST /admin/orders/materials/{id}/cancel */
+export interface AdminCancelOrderResponse {
+  id: string;
+  cancelled: boolean;
+  cancelledAtUtc: string;
+  stockRestored: boolean;
+  creditNoteId?: string | null;
+  creditNoteNumber?: string | null;
+}
+
+/** POST /lab/orders/materials/{id}/reorder (creates nothing). */
+export interface ReorderItemDto {
+  materialId: string;
+  name: string;
+  packSize: string;
+  previousQuantity: number;
+  quantity: number;
+  stock: number;
+  priceExclGst: number;
+  gstRate: number;
+  /** quantity < previousQuantity because stock is lower. */
+  capped: boolean;
+}
+
+export interface ReorderResultDto {
+  sourceOrderId: string;
+  items: ReorderItemDto[];
+  /** Material ids that are hidden, deleted or out of stock. */
+  unavailable: string[];
+}
+
+/** GET /lab/payable-orders */
+export interface PayableOrderDto {
+  id: string;
+  orderKind: "m" | "t";
+  paymentMode: PaymentMode;
+  amountDue: number;
+  orderedAtUtc: string;
+  paymentExpiresAtUtc?: string | null;
+}
+
+/** GET /outlab/samples/{sampleId}/patient-phone */
+export interface PatientPhoneDto {
+  sampleId: string;
+  patientPhone: string;
 }
 
 export interface TestSampleForLabDto {
@@ -532,6 +590,8 @@ export interface TestSampleForOutlabDto {
   sacCode: string;
   gstRate: number;
   sentByLab: string;
+  /** FO-09: true when patientPhone is masked (Report ready / Rejected). Reveal with GET .../patient-phone. */
+  patientPhoneMasked?: boolean;
   outlabRate: number;
   status: number;
   statusLabel: string;

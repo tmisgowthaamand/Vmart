@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Inter, Space_Grotesk } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 
 const geist = Geist({
@@ -41,11 +42,13 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // FC-05: render per request so Next.js can add the CSP nonce from src/proxy.ts to its scripts.
+  await connection();
   return (
     <html
       lang="en"

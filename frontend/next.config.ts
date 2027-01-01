@@ -26,24 +26,12 @@ function apiOrigin(): string {
   return url.origin;
 }
 
-const API_ORIGIN = apiOrigin();
+// Validates NEXT_PUBLIC_API_URL at build time (throws on a missing or non-https URL in production).
+apiOrigin();
 
-// Next.js needs inline scripts without nonces; 'unsafe-eval' only for the dev server (React Refresh).
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https:",
-  `connect-src 'self' ${API_ORIGIN}${isDev ? " ws: wss:" : ""}`,
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join("; ");
-
+// FC-05: the Content-Security-Policy (per-request nonce, 'strict-dynamic', API
+// origin in connect-src) is set by src/proxy.ts, not here.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

@@ -1,28 +1,61 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CATEGORIES,
   getCategory,
+  LOW_STOCK_THRESHOLD,
   ORDER_STATUSES,
   SAMPLE_STATUSES,
-  SELLER,
 } from "@/lib/constants";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { Loader2, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   calculateTotals,
-  downloadGstInvoicePdf,
-  downloadSampleReport,
   formatDate,
+  formatDateTime,
   getOrderStatusLabel,
   getSampleStatusLabel,
   inr,
+  invoiceIdOf,
   matchesQuery,
 } from "@/lib/format";
 import { useVMart } from "@/lib/store";
-import { Material, Order } from "@/types/vmart";
+import { Material, Order, PaymentDto, PaymentMode } from "@/types/vmart";
 import { OrderDetailModal } from "../OrderDetailModal";
-import { KpiRow, MaterialThumb, Modal, TubeRack } from "../SharedUI";
+import { MaterialThumb, PaymentStatusBadge, TubeRack } from "../SharedUI";
+import { CreditNotesSection } from "./CreditNotesSection";
+import { PayOrdersModal } from "./PayOrdersModal";
+import {
+  LAB_LIMITS,
+  OrderPayInfo,
+  PatientErrors,
+  PatientForm,
+  normalizeIndianMobile,
+  openPaymentsByOrder,
+  orderPayInfo,
+  paymentErrorText,
+  splitTax,
+  validatePatient,
+} from "./labHelpers";
+
+const EMPTY_PATIENT: PatientForm = {
+  n: "",
+  age: "",
+  sex: "Female",
+  ph: "",
+  ref: "",
+  dr: "",
+  ok: false,
+};
+
+function FieldError({ id, msg }: { id: string; msg?: string }) {
+  if (!msg) return null;
+  return (
+    <small id={id} role="alert" className="text-xs font-medium text-[#B3202C]">
+      {msg}
+    </small>
+  );
+}
 
 export function LabPortal() {
   const {
@@ -33,23 +66,29 @@ export function LabPortal() {
     tests,
     orders,
     pics,
-    reportFiles,
     cart,
+    notifications,
+    orderInFlight,
     getLab,
     getOutlab,
-    getLabDue,
     getOrderTotals,
+    refresh,
     updateCart,
     removeFromCart,
     reorderMaterials,
     placeMaterialOrder,
     placeTestOrder,
     cancelOrder,
-    payOrders,
+    listPayments,
+    listPayableOrders,
+    downloadInvoicePdf,
+    downloadReport,
+    markNotificationRead,
   } = useVMart();
 
   const currentLab = user ? getLab(user.id) : undefined;
-  const dueAmount = currentLab ? getLabDue(currentLab.id) : 0;
+  // FL-04: credit due, limit and balance come from the server lab profile.
+  const dueAmount = currentLab?.due ?? 0;
 
   // Shop / Cart state
   const [catFilter, setCatFilter] = useState("");
@@ -60,11 +99,8 @@ export function LabPortal() {
   const [sortBy, setSortBy] = useState<"cat" | "price-asc" | "price-desc" | "name">("cat");
   const [showFilters, setShowFilters] = useState(false);
   const [poNumber, setPoNumber] = useState("");
-  const [matPayMode, setMatPayMode] = useState<"now" | "credit">("now");
-  const [photoModal, setPhotoModal] = useState<{
-    mat: Material;
-    index: number;
-  } | null>(null);
+  const [matPayMode, setMatPayMode] = useState<PaymentMode>("now");
+  const [matOrderErr, setMatOrderErr] = useState("");
 
   // Orders filter state
   const [moQ, setMoQ] = useState("");
@@ -76,69 +112,361 @@ export function LabPortal() {
   const [testQ, setTestQ] = useState("");
   const [testOl, setTestOl] = useState("");
   const [selectedTestIds, setSelectedTestIds] = useState<string[]>([]);
-  const [testPayMode, setTestPayMode] = useState<"now" | "credit">("now");
-  const [patient, setPatient] = useState({
-    n: "",
-    age: "",
-    sex: "Female",
-    ph: "",
-    ref: "",
-    dr: "",
-    ok: false,
-  });
+  const [testPayMode, setTestPayMode] = useState<PaymentMode>("now");
+  const [patient, setPatient] = useState<PatientForm>(EMPTY_PATIENT);
+  const [patientErrors, setPatientErrors] = useState<PatientErrors>({});
+  const [testOrderErr, setTestOrderErr] = useState("");
 
   // Modals
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
-  const [payModalIds, setPayModalIds] = useState<string[] | null>(null);
-  const [payMethod, setPayMethod] = useState("UPI");
+  const [payModal, setPayModal] = useState<{ ids: string[]; existing?: PaymentDto } | null>(null);
 
-  if (!currentLab) return null;
+  // Server state used by the payment views
+  const [payments, setPayments] = useState<PaymentDto[]>([]);
+  const [paymentsTick, setPaymentsTick] = useState(0);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [placedNotice, setPlacedNotice] = useState<{
+    id: string;
+    total: number | null;
+    mode: PaymentMode;
+    expiresAt: number | null;
+  } | null>(null);
+  const [retryErr, setRetryErr] = useState("");
+  const [retrying, setRetrying] = useState(false);
 
-  const isIntraState = currentLab.state === SELLER.state;
+  // BC-18: server list for "Pay all due" (unpaid, window open, no payment in progress). null = not loaded.
+  const [payableDue, setPayableDue] = useState<Map<string, number> | null>(null);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
+
+  // Latest-ref pattern: store functions are not memoised.
+  const listPaymentsRef = useRef(listPayments);
+  const listPayableRef = useRef(listPayableOrders);
+  useEffect(() => {
+    listPaymentsRef.current = listPayments;
+    listPayableRef.current = listPayableOrders;
+  });
+
+  // Open online payments (FL-09) and payable orders. Reloaded after every re-sync of the orders.
+  const labId = currentLab?.id;
+  useEffect(() => {
+    if (!labId) return;
+    let alive = true;
+    listPaymentsRef.current().then((r) => {
+      if (alive && r.ok) setPayments(r.data || []);
+    });
+    listPayableRef.current().then((r) => {
+      if (!alive) return;
+      // On failure fall back to the client-side rule (payInfo) instead of hiding the button.
+      setPayableDue(r.ok ? new Map((r.data || []).map((p) => [p.id, Number(p.amountDue) || 0])) : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [labId, orders, paymentsTick]);
+
+  // FL-13: first sync still running or failed.
+  if (!currentLab) {
+    return (
+      <section className="mx-auto max-w-[640px] px-4 py-16 text-center">
+        {retryErr ? (
+          <>
+            <p role="alert" className="text-sm font-semibold text-[#B3202C]">
+              {retryErr}
+            </p>
+          </>
+        ) : (
+          <p className="inline-flex items-center gap-2 text-sm text-[#5F6678]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading your lab…
+          </p>
+        )}
+        <div className="mt-4">
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={async () => {
+              setRetrying(true);
+              const r = await refresh();
+              setRetrying(false);
+              setRetryErr(r.ok ? "" : r.error || "Your lab could not be loaded.");
+            }}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#1E3A6D] px-4 text-sm font-semibold text-[#1E3A6D] hover:bg-[#EEF2FA] disabled:opacity-60 cursor-pointer"
+          >
+            {retrying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const canCredit = currentLab.lim > 0;
   const creditLeft = Math.max(0, currentLab.lim - dueAmount);
+  const creditBalance = currentLab.creditBalance ?? 0;
+  const myOrders = orders.filter((o) => o.lab === currentLab.id);
 
-  // Cart totals (guard against deactivated/removed items)
+  // FL-14: CGST/SGST vs IGST label from the server (latest order totals);
+  // before the first order, the preview rule (same state as the seller).
+  const serverIntra = myOrders.find((o) => o.totals)?.totals?.isIntraState;
+
+  // Cart totals (guard against deactivated/removed items). ESTIMATE only (FL-04).
   const cartItems = Object.entries(cart).flatMap(([id, q]) => {
     const m = mats.find((x) => x.id === id);
     if (!m) return [];
-    return [{ id: m.id, n: m.n, pk: m.pk, hsn: m.hsn, q, p: m.p, g: m.g }];
+    return [{ id: m.id, n: m.n, pk: m.pk, hsn: m.hsn, q, p: m.p, g: m.g, c: m.c, st: m.st }];
   });
-  const cartTotals = calculateTotals(
-    { k: "m", it: cartItems },
-    currentLab.state
-  );
+  const cartPreview = calculateTotals({ k: "m", it: cartItems }, currentLab.state);
+  const cartTotals = splitTax(cartPreview, serverIntra ?? cartPreview.isIntraState);
 
-  // Selected tests totals (dynamic GST from API)
-  const selectedSamplesPreview = selectedTestIds.flatMap((tid) => {
+  // FL-11: only tests that are still orderable count; ids removed by a re-sync are dropped.
+  const orderableTests = tests.filter((t) => t.on && t.p != null && getOutlab(t.ol)?.on);
+  const orderableIds = new Set(orderableTests.map((t) => t.id));
+  const selectedTests = selectedTestIds.flatMap((tid) => {
     const t = tests.find((x) => x.id === tid);
-    if (!t) return [];
-    return [{ p: t.p ?? 0, g: t.g, s: 0 }];
+    return t && orderableIds.has(tid) ? [t] : [];
   });
-  const testTotals = calculateTotals(
-    { k: "t", sm: selectedSamplesPreview },
-    currentLab.state
-  );
+  const validSelectedIds = selectedTests.map((t) => t.id);
+  const selectedSamplesPreview = selectedTests.map((t) => ({ p: t.p ?? 0, g: t.g, s: 0 }));
+  const testPreview = calculateTotals({ k: "t", sm: selectedSamplesPreview }, currentLab.state);
+  const testTotals = splitTax(testPreview, serverIntra ?? testPreview.isIntraState);
 
   const toggleTestSelection = (testId: string) => {
     const target = tests.find((t) => t.id === testId);
     if (!target) return;
     setSelectedTestIds((prev) => {
-      if (prev.includes(testId)) return prev.filter((id) => id !== testId);
+      const current = prev.filter((id) => orderableIds.has(id));
+      if (current.includes(testId)) return current.filter((id) => id !== testId);
       // Avoid selecting two outlabs for the exact same test name in one order
-      const withoutSameName = prev.filter(
+      const withoutSameName = current.filter(
         (id) => tests.find((x) => x.id === id)?.n !== target.n
       );
       return [...withoutSameName, testId];
     });
   };
 
-  const myOrders = orders.filter((o) => o.lab === currentLab.id);
+  // FL-05: credit only when the lab has a limit and the estimate fits.
+  const matMode: PaymentMode = canCredit && matPayMode === "credit" ? "credit" : "now";
+  const testMode: PaymentMode = canCredit && testPayMode === "credit" ? "credit" : "now";
+  const matOverCredit = cartTotals.total > creditLeft;
+  const testOverCredit = testTotals.total > creditLeft;
+
+  // Payment state per order (FL-09, FL-10)
+  const openPayments = openPaymentsByOrder(payments);
+  const payInfo = (o: Order): OrderPayInfo => orderPayInfo(o, getOrderTotals(o).total, openPayments);
+  const payableOrders = payableDue
+    ? myOrders.filter((o) => payableDue.has(o.id) && !payInfo(o).inProgress)
+    : myOrders.filter((o) => payInfo(o).payable);
+  const payableTotal = payableOrders.reduce(
+    (a, o) => a + (payableDue?.get(o.id) ?? payInfo(o).amountDue),
+    0
+  );
+
+  const handleReorder = async (orderId: string) => {
+    setReorderingId(orderId);
+    await reorderMaterials(orderId);
+    setReorderingId(null);
+  };
+
+  const openPay = (ids: string[], existing?: PaymentDto) => setPayModal({ ids, existing });
+  const payModalDue = payModal
+    ? payModal.ids.reduce((sum, id) => {
+        const o = orders.find((x) => x.id === id);
+        return o ? sum + payInfo(o).amountDue : sum;
+      }, 0)
+    : 0;
+
+  // FL-08: confirm before the soft cancel.
+  const confirmCancel = async (o: Order) => {
+    const ok = window.confirm(
+      `Cancel order ${o.id}? This cannot be undone. The invoice is marked Cancelled${
+        o.k === "m" ? " and the stock is released" : ""
+      }.`
+    );
+    if (!ok) return;
+    setBusyOrderId(o.id);
+    await cancelOrder(o.id);
+    setBusyOrderId(null);
+  };
+
+  const downloadInvoice = async (o: Order) => {
+    setBusyOrderId(`inv-${o.id}`);
+    await downloadInvoicePdf(invoiceIdOf(o));
+    setBusyOrderId(null);
+  };
+
+  // New report notifications (unread, per sample)
+  const newReportSampleIds = new Set(
+    notifications
+      .filter((n) => !n.readAtUtc && n.entityType === "TestSample")
+      .map((n) => n.entityId)
+  );
+  const openReport = async (sampleId: string) => {
+    setBusyOrderId(`rep-${sampleId}`);
+    const r = await downloadReport(sampleId);
+    setBusyOrderId(null);
+    if (r.ok) {
+      for (const n of notifications) {
+        if (!n.readAtUtc && n.entityType === "TestSample" && n.entityId === sampleId) {
+          void markNotificationRead(n.id);
+        }
+      }
+    }
+  };
+
+  /** Payment badge + pay/in-progress buttons shared by the order lists. */
+  const renderPayBadge = (o: Order, size: "s" | "m" = "m") => {
+    const info = payInfo(o);
+    return (
+      <span className={size === "s" ? "text-[11px]" : ""}>
+        <PaymentStatusBadge status={info.status} label={info.label} />
+      </span>
+    );
+  };
+
+  const renderPayButton = (o: Order, pad = "0 14px") => {
+    const info = payInfo(o);
+    if (info.inProgress && info.openPayment) {
+      return (
+        <button
+          type="button"
+          onClick={() => openPay([o.id], info.openPayment)}
+          style={{ height: 36, borderRadius: 8, border: "1px solid #F0D99B", backgroundColor: "#FFF8E8", color: "#8A5A00", padding: pad, fontSize: 12.5, fontWeight: 600 }}
+          className="cursor-pointer"
+        >
+          Payment in progress
+        </button>
+      );
+    }
+    if (!info.payable) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => openPay([o.id])}
+        style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: pad, fontSize: 12.5, fontWeight: 600 }}
+        className="hover:bg-[#162C54] cursor-pointer"
+      >
+        Pay now
+      </button>
+    );
+  };
+
+  /** Order status chip; cancelled orders get a red chip. */
+  const renderStatusChip = (o: Order, size: "s" | "m" = "m") => {
+    const cancelled = payInfo(o).cancelled;
+    return (
+      <span
+        style={{
+          borderRadius: 999,
+          padding: size === "s" ? "2px 9px" : "3px 10px",
+          fontSize: size === "s" ? 11 : 11.5,
+          fontWeight: 600,
+          backgroundColor: cancelled ? "#FEECEC" : "#F1F2F6",
+          color: cancelled ? "#B3202C" : "#0C1B42",
+        }}
+      >
+        {getOrderStatusLabel(o)}
+      </span>
+    );
+  };
+
+  // FL-02: server invoice PDF, only when the server issued an invoice.
+  const renderInvoiceButton = (o: Order, pad = "0 12px") =>
+    !o.invoiceId ? null : (
+    <button
+      type="button"
+      onClick={() => downloadInvoice(o)}
+      disabled={busyOrderId === `inv-${o.id}`}
+      style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: pad, fontSize: 12.5, fontWeight: 600 }}
+      className="inline-flex items-center gap-1.5 bg-white hover:border-[#1E3A6D] disabled:opacity-60 cursor-pointer"
+    >
+      {busyOrderId === `inv-${o.id}` && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+      Invoice
+    </button>
+  );
+
+  const renderCancelButton = (o: Order) => (
+    <button
+      type="button"
+      onClick={() => confirmCancel(o)}
+      disabled={busyOrderId === o.id}
+      style={{ height: 36, borderRadius: 8, border: "1px solid #E5B8BC", color: "#B3202C", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+      className="inline-flex items-center gap-1.5 bg-white hover:bg-red-50 disabled:opacity-60 cursor-pointer"
+    >
+      {busyOrderId === o.id && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+      Cancel
+    </button>
+  );
+
+  /** Pay-by deadline of an unpaid pay-now order. */
+  const renderPayBy = (o: Order) => {
+    const info = payInfo(o);
+    if (o.paymentMode !== "now" || o.paid || info.cancelled || !o.paymentExpiresAt) return null;
+    if (info.status === "Expired") {
+      return (
+        <small className="mt-1 block text-[12px] text-[#5F6678]">
+          The payment window closed on {formatDateTime(o.paymentExpiresAt)}. This order is cancelled automatically.
+        </small>
+      );
+    }
+    return (
+      <small className="mt-1 block text-[12px] text-[#8A5A00]">
+        Pay by {formatDateTime(o.paymentExpiresAt)}. Unpaid pay-now orders are cancelled automatically after this time.
+      </small>
+    );
+  };
+
+  const amountDueNote = (o: Order) => {
+    const info = payInfo(o);
+    const total = getOrderTotals(o).total;
+    if (info.cancelled || o.paid || info.amountDue <= 0 || Math.abs(info.amountDue - total) < 0.005) return null;
+    return <small className="block text-[12px] text-[#5F6678] tabular-nums">Due {inr(info.amountDue)}</small>;
+  };
+
+  const validatedPatient = () => {
+    const errs = validatePatient(patient);
+    setPatientErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+  const setPatientField = <K extends keyof PatientForm>(key: K, value: PatientForm[K]) => {
+    setPatient((p) => ({ ...p, [key]: value }));
+    if (patientErrors[key]) setPatientErrors((e) => ({ ...e, [key]: undefined }));
+  };
 
   return (
     <section
       key={activeTab}
       className="vmart-fade-up mx-auto max-w-[1320px] px-3 py-5 pb-[max(28px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8"
     >
+      {/* FL-04: server total of the order just placed */}
+      {placedNotice && (activeTab === "material-orders" || activeTab === "test-orders") && (
+        <div
+          role="status"
+          className="mx-auto mb-4 flex max-w-[1280px] flex-wrap items-start justify-between gap-2 rounded-xl border border-[#C6E8D2] bg-[#E7F5EC] px-4 py-3 text-sm text-[#17693A]"
+        >
+          <span>
+            Order <b>{placedNotice.id}</b> placed
+            {placedNotice.total != null && (
+              <>
+                {" "}
+                · Total (server) <b className="tabular-nums">{inr(placedNotice.total)}</b>
+              </>
+            )}
+            {placedNotice.mode === "credit"
+              ? " · Added to your credit account."
+              : placedNotice.expiresAt
+              ? ` · Pay by ${formatDateTime(placedNotice.expiresAt)}. Unpaid pay-now orders are cancelled automatically after this time.`
+              : " · Complete the payment to release it."}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPlacedNotice(null)}
+            aria-label="Dismiss"
+            className="rounded-md p-1 hover:bg-white/60 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* SHOP MATERIALS */}
       {activeTab === "shop" && (
         <div className="mx-auto max-w-[1280px]">
@@ -191,7 +519,7 @@ export function LabPortal() {
               .filter((m) => {
                 if (catFilter && m.c !== catFilter) return false;
                 if (stockFilter === "in" && m.st <= 0) return false;
-                if (stockFilter === "low" && (m.st <= 0 || m.st >= 10)) return false;
+                if (stockFilter === "low" && (m.st <= 0 || m.st > LOW_STOCK_THRESHOLD)) return false;
                 if (gstFilter !== "all" && String(m.g) !== gstFilter) return false;
                 if (priceFilter === "u1k" && m.p >= 1000) return false;
                 if (priceFilter === "1k10k" && (m.p < 1000 || m.p > 10000)) return false;
@@ -237,7 +565,7 @@ export function LabPortal() {
                       <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--bad)] sm:text-xs">
                         Out of stock
                       </span>
-                    ) : m.st < 10 ? (
+                    ) : m.st <= LOW_STOCK_THRESHOLD ? (
                       <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700 sm:text-xs">
                         {m.st} left
                       </span>
@@ -272,8 +600,10 @@ export function LabPortal() {
                         <button
                           type="button"
                           onClick={() => updateCart(m.id, 1)}
+                          disabled={inCart >= m.st}
+                          title={inCart >= m.st ? `Only ${m.st} in stock` : undefined}
                           aria-label={`Increase quantity of ${m.n}`}
-                          className="min-h-[44px] rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] cursor-pointer"
+                          className="min-h-[44px] rounded-lg border border-[var(--main)] text-base font-bold text-[var(--main)] hover:bg-[var(--tint)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                         >
                           +
                         </button>
@@ -435,7 +765,7 @@ export function LabPortal() {
                         [
                           ["all", "All items"],
                           ["in", "In stock only"],
-                          ["low", "Low stock (< 10)"],
+                          ["low", `Low stock (${LOW_STOCK_THRESHOLD} or fewer)`],
                         ] as const
                       ).map(([val, lbl]) => (
                         <label
@@ -656,7 +986,6 @@ export function LabPortal() {
               <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_360px]">
                 <div className="grid gap-3">
                   {cartItems.map((i) => {
-                    const m = mats.find((x) => x.id === i.id)!;
                     return (
                       <div
                         key={i.id}
@@ -665,7 +994,7 @@ export function LabPortal() {
                         <div className="flex min-w-0 flex-1 items-start gap-3.5">
                           <MaterialThumb
                             materialId={i.id}
-                            categoryId={m.c}
+                            categoryId={i.c}
                             photos={pics[i.id]}
                             label={i.n}
                           />
@@ -694,8 +1023,10 @@ export function LabPortal() {
                               <button
                                 type="button"
                                 onClick={() => updateCart(i.id, 1)}
+                                disabled={i.q >= i.st}
+                                title={i.q >= i.st ? `Only ${i.st} in stock` : undefined}
                                 aria-label={`Increase quantity of ${i.n}`}
-                                className="h-10 w-10 text-base font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer"
+                                className="h-10 w-10 text-base font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                               >
                                 +
                               </button>
@@ -723,13 +1054,31 @@ export function LabPortal() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const createdId = (await placeMaterialOrder(poNumber, matPayMode)).data?.id;
-                    if (createdId) {
-                      setPoNumber("");
-                      if (matPayMode === "now") {
-                        setPayModalIds([createdId]);
-                      }
+                    if (orderInFlight) return;
+                    setMatOrderErr("");
+                    const po = poNumber.trim();
+                    if (po.length > LAB_LIMITS.po) {
+                      setMatOrderErr(`PO number must be ${LAB_LIMITS.po} characters or fewer.`);
+                      return;
                     }
+                    if (matMode === "credit" && matOverCredit) {
+                      setMatOrderErr("This order is more than your credit left. Choose Pay now.");
+                      return;
+                    }
+                    const res = await placeMaterialOrder(po, matMode);
+                    if (!res.ok || !res.data) {
+                      setMatOrderErr(paymentErrorText(res, "The order could not be placed."));
+                      return;
+                    }
+                    const placed = res.data.order;
+                    setPoNumber("");
+                    setPlacedNotice({
+                      id: res.data.id,
+                      total: placed.totals?.total ?? null,
+                      mode: matMode,
+                      expiresAt: placed.paymentExpiresAt ?? null,
+                    });
+                    if (matMode === "now") openPay([res.data.id]);
                   }}
                   className="grid gap-3 rounded-xl border border-[#E5E7EC] bg-white p-5"
                 >
@@ -742,6 +1091,7 @@ export function LabPortal() {
                     PO number (optional)
                     <input
                       value={poNumber}
+                      maxLength={LAB_LIMITS.po}
                       onChange={(e) => setPoNumber(e.target.value)}
                       className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                     />
@@ -749,28 +1099,39 @@ export function LabPortal() {
                   <label className="grid gap-1 text-sm font-semibold">
                     Payment
                     <select
-                      value={matPayMode}
-                      onChange={(e) =>
-                        setMatPayMode(e.target.value as "now" | "credit")
-                      }
+                      value={matMode}
+                      onChange={(e) => {
+                        setMatPayMode(e.target.value as PaymentMode);
+                        setMatOrderErr("");
+                      }}
                       className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                     >
                       <option value="now">Pay now</option>
-                      <option value="credit">Add to credit account</option>
+                      {canCredit && (
+                        <option value="credit" disabled={matOverCredit && matMode !== "credit"}>
+                          Add to credit account
+                        </option>
+                      )}
                     </select>
                   </label>
-                  {currentLab.lim > 0 && (
+                  {canCredit && (
                     <small className="text-xs text-[var(--soft)]">
                       Credit left: {inr(creditLeft)} of {inr(currentLab.lim)}
                     </small>
                   )}
+                  {canCredit && matOverCredit && (
+                    <small className="text-xs font-medium text-[#B3202C]">
+                      This order is more than your credit left, so it cannot go on credit. Choose Pay now.
+                    </small>
+                  )}
 
                   <div className="space-y-1 border-t border-[var(--line)] pt-3 text-sm">
+                    <p className="text-xs text-[var(--soft)]">Estimate; the final amount comes from the server.</p>
                     <div className="flex justify-between">
                       <span>Subtotal</span>
                       <span>{inr(cartTotals.subtotal)}</span>
                     </div>
-                    {isIntraState ? (
+                    {cartTotals.isIntraState ? (
                       <>
                         <div className="flex justify-between">
                           <span>CGST</span>
@@ -788,16 +1149,25 @@ export function LabPortal() {
                       </div>
                     )}
                     <div className="flex justify-between pt-1 text-lg font-semibold tracking-[-0.01em]">
-                      <span>Total</span>
+                      <span>Estimated total</span>
                       <span>{inr(cartTotals.total)}</span>
                     </div>
                   </div>
 
+                  {matOrderErr && (
+                    <p role="alert" className="rounded-lg border border-[#F5CACA] bg-[#FCECEC] px-3 py-2 text-sm font-semibold text-[#A82020]">
+                      {matOrderErr}
+                    </p>
+                  )}
+
                   <button
                     type="submit"
-                    className="min-h-[44px] w-full rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
+                    disabled={orderInFlight || (matMode === "credit" && matOverCredit)}
+                    aria-busy={orderInFlight}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
                   >
-                    Place material order
+                    {orderInFlight && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                    {orderInFlight ? "Placing order…" : "Place material order"}
                   </button>
                 </form>
               </div>
@@ -952,23 +1322,14 @@ export function LabPortal() {
                           </h3>
                           <b className="text-[16px] font-bold text-[#0C1B42] tabular-nums sm:hidden">{inr(t.total)}</b>
                         </div>
+                        {o.invoiceNumber && (
+                          <small className="block text-[12px] text-[#5F6678]">Invoice {o.invoiceNumber}</small>
+                        )}
                         <div className="mt-1.5 flex flex-wrap gap-1.5 sm:hidden">
-                          <span style={{ borderRadius: 999, padding: "2px 9px", fontSize: 11, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#0C1B42" }}>
-                            {getOrderStatusLabel(o)}
-                          </span>
-                          <span
-                            style={{
-                              borderRadius: 999,
-                              padding: "2px 9px",
-                              fontSize: 11,
-                              fontWeight: 600,
-                              backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                              color: o.paid ? "#1B7A43" : "#B3202C",
-                            }}
-                          >
-                            {o.paid ? "Paid" : "Payment due"}
-                          </span>
+                          {renderStatusChip(o, "s")}
+                          {renderPayBadge(o, "s")}
                         </div>
+                        {renderPayBy(o)}
                         <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
                           {o.it.map((i) => {
                             const m = mats.find((x) => x.id === i.id);
@@ -992,24 +1353,10 @@ export function LabPortal() {
 
                       <div className="hidden text-right sm:block">
                         <b className="text-[17px] font-bold text-[#0C1B42] tabular-nums">{inr(t.total)}</b>
+                        {amountDueNote(o)}
                         <div className="mt-1.5 flex justify-end gap-1.5">
-                          <span
-                            style={{ borderRadius: 999, padding: "3px 10px", fontSize: 11.5, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#0C1B42" }}
-                          >
-                            {getOrderStatusLabel(o)}
-                          </span>
-                          <span
-                            style={{
-                              borderRadius: 999,
-                              padding: "3px 10px",
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                              color: o.paid ? "#1B7A43" : "#B3202C",
-                            }}
-                          >
-                            {o.paid ? "Paid" : "Payment due"}
-                          </span>
+                          {renderStatusChip(o)}
+                          {renderPayBadge(o)}
                         </div>
                       </div>
 
@@ -1022,41 +1369,22 @@ export function LabPortal() {
                         >
                           View order
                         </button>
-                        {!o.paid && (
-                          <button
-                            type="button"
-                            onClick={() => setPayModalIds([o.id])}
-                            style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                            className="hover:bg-[#162C54] cursor-pointer"
-                          >
-                            Pay now
-                          </button>
-                        )}
+                        {renderPayButton(o)}
+                        {renderInvoiceButton(o)}
+                        {(() => {
+                          const info = payInfo(o);
+                          return o.s === 0 && !o.paid && !info.cancelled && !info.inProgress
+                            ? renderCancelButton(o)
+                            : null;
+                        })()}
                         <button
                           type="button"
-                          onClick={() => downloadGstInvoicePdf(o, currentLab)}
-                          style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                          className="bg-white hover:border-[#1E3A6D] cursor-pointer"
-                        >
-                          Invoice
-                        </button>
-                        {o.s === 0 && !o.paid && (
-                          <button
-                            type="button"
-                            onClick={() => cancelOrder(o.id)}
-                            style={{ height: 36, borderRadius: 8, border: "1px solid #E5B8BC", color: "#B3202C", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                            className="bg-white hover:bg-red-50 cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => reorderMaterials(o.id)}
+                          disabled={reorderingId === o.id}
+                          onClick={() => void handleReorder(o.id)}
                           style={{ height: 36, borderRadius: 8, border: "1px solid #1E3A6D", color: "#1E3A6D", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                          className="bg-white hover:bg-[#EEF2FA] cursor-pointer"
+                          className="bg-white hover:bg-[#EEF2FA] cursor-pointer disabled:cursor-wait disabled:opacity-60"
                         >
-                          Order again
+                          {reorderingId === o.id ? "Loading…" : "Order again"}
                         </button>
                       </div>
                     </div>
@@ -1176,55 +1504,66 @@ export function LabPortal() {
             </div>
 
             <form
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
-                const createdId = (await placeTestOrder(
-                  selectedTestIds,
+                if (orderInFlight) return;
+                setTestOrderErr("");
+                if (validSelectedIds.length === 0) {
+                  setTestOrderErr("Select one or more tests.");
+                  return;
+                }
+                if (!validatedPatient()) return;
+                if (testMode === "credit" && testOverCredit) {
+                  setTestOrderErr("This order is more than your credit left. Choose Pay now.");
+                  return;
+                }
+                const phone = patient.ph.trim() ? normalizeIndianMobile(patient.ph) ?? "" : "";
+                const res = await placeTestOrder(
+                  validSelectedIds,
                   {
-                    n: patient.n,
-                    age: Number(patient.age),
+                    n: patient.n.trim(),
+                    age: Number(patient.age.trim()),
                     sex: patient.sex,
-                    ph: patient.ph,
-                    ref: patient.ref,
-                    dr: patient.dr,
+                    ph: phone,
+                    ref: patient.ref.trim(),
+                    dr: patient.dr.trim(),
                     ok: patient.ok,
                   },
-                  testPayMode
-                )).data?.id;
-                if (createdId) {
-                  setSelectedTestIds([]);
-                  setPatient({
-                    n: "",
-                    age: "",
-                    sex: "Female",
-                    ph: "",
-                    ref: "",
-                    dr: "",
-                    ok: false,
-                  });
-                  if (testPayMode === "now") {
-                    setPayModalIds([createdId]);
-                  }
+                  testMode
+                );
+                if (!res.ok || !res.data) {
+                  setTestOrderErr(paymentErrorText(res, "The order could not be placed."));
+                  return;
                 }
+                const placed = res.data.order;
+                setSelectedTestIds([]);
+                setPatient(EMPTY_PATIENT);
+                setPatientErrors({});
+                setPlacedNotice({
+                  id: res.data.id,
+                  total: placed.totals?.total ?? null,
+                  mode: testMode,
+                  expiresAt: placed.paymentExpiresAt ?? null,
+                });
+                if (testMode === "now") openPay([res.data.id]);
               }}
               className="grid gap-3 rounded-xl bg-[var(--tint)] p-5"
             >
               <h2 className="text-xl font-semibold tracking-[-0.015em]">Patient and payment</h2>
 
               <div className="space-y-1 border-b border-[var(--line)] pb-3 text-sm">
-                {selectedTestIds.length === 0 ? (
+                {selectedTests.length === 0 ? (
                   <p className="text-[var(--soft)]">Select one or more tests.</p>
                 ) : (
-                  selectedTestIds.map((tid) => {
-                    const t = tests.find((x) => x.id === tid)!;
-                    return (
-                      <div key={tid} className="flex justify-between">
-                        <span>{t.n}</span>
-                        <span>{inr(t.p || 0)}</span>
-                      </div>
-                    );
-                  })
+                  selectedTests.map((t) => (
+                    <div key={t.id} className="flex justify-between">
+                      <span>{t.n}</span>
+                      <span>{inr(t.p || 0)}</span>
+                    </div>
+                  ))
                 )}
+                <p className="pt-1 text-xs text-[var(--soft)]">Estimate; the final amount comes from the server.</p>
                 <div className="flex justify-between pt-2">
                   <span>Subtotal</span>
                   <span>{inr(testTotals.subtotal)}</span>
@@ -1233,7 +1572,7 @@ export function LabPortal() {
                   const uniqueRates = [...new Set(selectedSamplesPreview.map((x) => x.g))];
                   const rateLabel = uniqueRates.length === 1 ? `${uniqueRates[0]}%` : "";
                   const halfLabel = uniqueRates.length === 1 ? `${uniqueRates[0] / 2}%` : "";
-                  return isIntraState ? (
+                  return testTotals.isIntraState ? (
                     <>
                       <div className="flex justify-between text-[var(--soft)]">
                         <span>CGST{halfLabel ? ` (${halfLabel})` : ""}</span>
@@ -1252,7 +1591,7 @@ export function LabPortal() {
                   );
                 })()}
                 <div className="flex justify-between pt-1 text-lg font-semibold tracking-[-0.01em]">
-                  <span>Total</span>
+                  <span>Estimated total</span>
                   <span>{inr(testTotals.total)}</span>
                 </div>
               </div>
@@ -1262,9 +1601,13 @@ export function LabPortal() {
                 <input
                   required
                   value={patient.n}
-                  onChange={(e) => setPatient({ ...patient, n: e.target.value })}
+                  maxLength={LAB_LIMITS.name}
+                  onChange={(e) => setPatientField("n", e.target.value)}
+                  aria-invalid={!!patientErrors.n}
+                  aria-describedby={patientErrors.n ? "pat-n-err" : undefined}
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 />
+                <FieldError id="pat-n-err" msg={patientErrors.n} />
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="grid gap-1 text-sm font-semibold">
@@ -1272,96 +1615,132 @@ export function LabPortal() {
                   <input
                     required
                     type="number"
+                    inputMode="numeric"
                     min="0"
                     max="120"
+                    step="1"
                     value={patient.age}
-                    onChange={(e) =>
-                      setPatient({ ...patient, age: e.target.value })
-                    }
+                    onChange={(e) => setPatientField("age", e.target.value)}
+                    aria-invalid={!!patientErrors.age}
+                    aria-describedby={patientErrors.age ? "pat-age-err" : undefined}
                     className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                   />
+                  <FieldError id="pat-age-err" msg={patientErrors.age} />
                 </label>
                 <label className="grid gap-1 text-sm font-semibold">
                   Sex
                   <select
                     value={patient.sex}
-                    onChange={(e) =>
-                      setPatient({ ...patient, sex: e.target.value })
-                    }
+                    onChange={(e) => setPatientField("sex", e.target.value)}
+                    aria-invalid={!!patientErrors.sex}
+                    aria-describedby={patientErrors.sex ? "pat-sex-err" : undefined}
                     className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                   >
                     <option value="Female">Female</option>
                     <option value="Male">Male</option>
                     <option value="Other">Other</option>
                   </select>
+                  <FieldError id="pat-sex-err" msg={patientErrors.sex} />
                 </label>
               </div>
               <label className="grid gap-1 text-sm font-semibold">
-                Patient mobile
+                Patient mobile (optional)
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
                   value={patient.ph}
-                  onChange={(e) => setPatient({ ...patient, ph: e.target.value })}
+                  maxLength={LAB_LIMITS.phone}
+                  onChange={(e) => setPatientField("ph", e.target.value)}
+                  aria-invalid={!!patientErrors.ph}
+                  aria-describedby={patientErrors.ph ? "pat-ph-err" : undefined}
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 />
+                <FieldError id="pat-ph-err" msg={patientErrors.ph} />
               </label>
               <label className="grid gap-1 text-sm font-semibold">
                 Your sample reference
                 <input
                   required
                   value={patient.ref}
-                  onChange={(e) =>
-                    setPatient({ ...patient, ref: e.target.value })
-                  }
+                  maxLength={LAB_LIMITS.ref}
+                  onChange={(e) => setPatientField("ref", e.target.value)}
+                  aria-invalid={!!patientErrors.ref}
+                  aria-describedby={patientErrors.ref ? "pat-ref-err" : undefined}
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 />
+                <FieldError id="pat-ref-err" msg={patientErrors.ref} />
               </label>
               <label className="grid gap-1 text-sm font-semibold">
                 Referring doctor (optional)
                 <input
                   value={patient.dr}
-                  onChange={(e) => setPatient({ ...patient, dr: e.target.value })}
+                  maxLength={LAB_LIMITS.doctor}
+                  onChange={(e) => setPatientField("dr", e.target.value)}
+                  aria-invalid={!!patientErrors.dr}
+                  aria-describedby={patientErrors.dr ? "pat-dr-err" : undefined}
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 />
+                <FieldError id="pat-dr-err" msg={patientErrors.dr} />
               </label>
 
-              <label className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
-                <input
-                  required
-                  type="checkbox"
-                  checked={patient.ok}
-                  onChange={(e) =>
-                    setPatient({ ...patient, ok: e.target.checked })
-                  }
-                  className="h-5 w-5 accent-[var(--main)]"
-                />
-                <span>
-                  The patient agrees to share these details with the outlab
-                </span>
-              </label>
+              <div className="grid gap-1">
+                <label className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={patient.ok}
+                    onChange={(e) => setPatientField("ok", e.target.checked)}
+                    aria-invalid={!!patientErrors.ok}
+                    aria-describedby={patientErrors.ok ? "pat-ok-err" : undefined}
+                    className="h-5 w-5 accent-[var(--main)]"
+                  />
+                  <span>
+                    The patient agrees to share these details with the outlab
+                  </span>
+                </label>
+                <FieldError id="pat-ok-err" msg={patientErrors.ok} />
+              </div>
 
               <label className="grid gap-1 text-sm font-semibold">
                 Payment
                 <select
-                  value={testPayMode}
-                  onChange={(e) =>
-                    setTestPayMode(e.target.value as "now" | "credit")
-                  }
+                  value={testMode}
+                  onChange={(e) => {
+                    setTestPayMode(e.target.value as PaymentMode);
+                    setTestOrderErr("");
+                  }}
                   className="min-h-[42px] rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 font-normal"
                 >
                   <option value="now">Pay now</option>
-                  <option value="credit">Add to credit account</option>
+                  {canCredit && (
+                    <option value="credit" disabled={testOverCredit && testMode !== "credit"}>
+                      Add to credit account
+                    </option>
+                  )}
                 </select>
               </label>
-              {currentLab.lim > 0 && (
+              {canCredit && (
                 <small className="text-xs text-[var(--soft)]">
                   Credit left: {inr(creditLeft)} of {inr(currentLab.lim)}
                 </small>
               )}
+              {canCredit && testOverCredit && (
+                <small className="text-xs font-medium text-[#B3202C]">
+                  This order is more than your credit left, so it cannot go on credit. Choose Pay now.
+                </small>
+              )}
+
+              {testOrderErr && (
+                <p role="alert" className="rounded-lg border border-[#F5CACA] bg-[#FCECEC] px-3 py-2 text-sm font-semibold text-[#A82020]">
+                  {testOrderErr}
+                </p>
+              )}
 
               <button
                 type="submit"
-                disabled={selectedTestIds.length === 0}
+                disabled={validSelectedIds.length === 0 || orderInFlight || (testMode === "credit" && testOverCredit)}
+                aria-busy={orderInFlight}
                 style={{
                   minHeight: 44,
                   backgroundColor: "#1E3A6D",
@@ -1370,9 +1749,10 @@ export function LabPortal() {
                   fontSize: 14,
                   fontWeight: 600,
                 }}
-                className="w-full px-4 py-2 transition hover:bg-[#162C54] disabled:opacity-45 cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-2 px-4 py-2 transition hover:bg-[#162C54] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
               >
-                Place test/service order
+                {orderInFlight && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {orderInFlight ? "Placing order…" : "Place test/service order"}
               </button>
             </form>
           </div>
@@ -1535,23 +1915,14 @@ export function LabPortal() {
                           {o.pat.n}, {o.pat.age}, {o.pat.sex} ·{" "}
                           <span className="whitespace-nowrap">Ref {o.pat.ref}</span>
                         </span>
+                        {o.invoiceNumber && (
+                          <small className="block text-[12px] text-[#5F6678]">Invoice {o.invoiceNumber}</small>
+                        )}
                         <div className="mt-1.5 flex flex-wrap gap-1.5 sm:hidden">
-                          <span style={{ borderRadius: 999, padding: "2px 9px", fontSize: 11, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#0C1B42" }}>
-                            {getOrderStatusLabel(o)}
-                          </span>
-                          <span
-                            style={{
-                              borderRadius: 999,
-                              padding: "2px 9px",
-                              fontSize: 11,
-                              fontWeight: 600,
-                              backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                              color: o.paid ? "#1B7A43" : "#B3202C",
-                            }}
-                          >
-                            {o.paid ? "Paid" : "Payment due"}
-                          </span>
+                          {renderStatusChip(o, "s")}
+                          {renderPayBadge(o, "s")}
                         </div>
+                        {renderPayBy(o)}
                         <div className="mt-2 space-y-1.5">
                           {o.sm.map((s) => (
                             <div
@@ -1578,48 +1949,41 @@ export function LabPortal() {
                               {s.s < 0 && s.why && (
                                 <small className="text-[#5F6678]">{s.why}</small>
                               )}
-                              {s.s === 4 && (
+                              {s.s === 4 && newReportSampleIds.has(s.sid) && (
+                                <span
+                                  style={{ borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 700, backgroundColor: "#FFF8E8", color: "#8A5A00" }}
+                                >
+                                  New
+                                </span>
+                              )}
+                              {/* FL-03: real uploaded file via the server's signed link */}
+                              {s.s === 4 && (s.hasReport ?? s.file === "report") ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    downloadSampleReport(
-                                      s,
-                                      o,
-                                      getOutlab(s.ol),
-                                      reportFiles[s.sid]
-                                    )
-                                  }
+                                  onClick={() => openReport(s.sid)}
+                                  disabled={busyOrderId === `rep-${s.sid}`}
                                   style={{ border: "1px solid #1E3A6D", color: "#1E3A6D", borderRadius: 6, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}
-                                  className="hover:bg-[#EEF2FA] cursor-pointer"
+                                  className="inline-flex items-center gap-1 hover:bg-[#EEF2FA] disabled:opacity-60 cursor-pointer"
                                 >
+                                  {busyOrderId === `rep-${s.sid}` && (
+                                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                                  )}
                                   Download report
                                 </button>
-                              )}
+                              ) : s.s === 4 && s.res ? (
+                                <small className="break-words text-[#4F5870]">Result: {s.res}</small>
+                              ) : null}
                             </div>
                           ))}
                         </div>
                       </div>
 
-                      <div className="text-right">
+                      <div className="hidden text-right sm:block">
                         <b className="text-[17px] font-bold text-[#0C1B42] tabular-nums">{inr(t.total)}</b>
+                        {amountDueNote(o)}
                         <div className="mt-1.5 flex justify-end gap-1.5">
-                          <span
-                            style={{ borderRadius: 999, padding: "3px 10px", fontSize: 11.5, fontWeight: 600, backgroundColor: "#F1F2F6", color: "#0C1B42" }}
-                          >
-                            {getOrderStatusLabel(o)}
-                          </span>
-                          <span
-                            style={{
-                              borderRadius: 999,
-                              padding: "3px 10px",
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                              color: o.paid ? "#1B7A43" : "#B3202C",
-                            }}
-                          >
-                            {o.paid ? "Paid" : "Payment due"}
-                          </span>
+                          {renderStatusChip(o)}
+                          {renderPayBadge(o)}
                         </div>
                       </div>
 
@@ -1632,34 +1996,14 @@ export function LabPortal() {
                         >
                           View order
                         </button>
-                        {!o.paid && (
-                          <button
-                            type="button"
-                            onClick={() => setPayModalIds([o.id])}
-                            style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                            className="hover:bg-[#162C54] cursor-pointer"
-                          >
-                            Pay now
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => downloadGstInvoicePdf(o, currentLab)}
-                          style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                          className="bg-white hover:border-[#1E3A6D] cursor-pointer"
-                        >
-                          Invoice
-                        </button>
-                        {o.sm.every((s) => s.s === 0) && !o.paid && (
-                          <button
-                            type="button"
-                            onClick={() => cancelOrder(o.id)}
-                            style={{ height: 36, borderRadius: 8, border: "1px solid #E5B8BC", color: "#B3202C", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                            className="bg-white hover:bg-red-50 cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        )}
+                        {renderPayButton(o)}
+                        {renderInvoiceButton(o)}
+                        {(() => {
+                          const info = payInfo(o);
+                          return o.sm.every((s) => s.s === 0) && !o.paid && !info.cancelled && !info.inProgress
+                            ? renderCancelButton(o)
+                            : null;
+                        })()}
                       </div>
                     </div>
                   );
@@ -1672,9 +2016,8 @@ export function LabPortal() {
 
       {/* PAYMENTS & INVOICES */}
       {activeTab === "payments" && (() => {
-        const unpaid = myOrders.filter((o) => !o.paid);
         const paidTotal = myOrders
-          .filter((o) => o.paid)
+          .filter((o) => o.paid && !payInfo(o).cancelled)
           .reduce((a, o) => a + getOrderTotals(o).total, 0);
 
         return (
@@ -1694,24 +2037,25 @@ export function LabPortal() {
                 </h1>
                 <div aria-hidden="true" style={{ width: 50, height: 3, backgroundColor: "#BA8835", marginTop: 10, borderRadius: 2 }} />
               </div>
-              {unpaid.length > 0 && (
+              {payableOrders.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setPayModalIds(unpaid.map((o) => o.id))}
+                  onClick={() => openPay(payableOrders.map((o) => o.id))}
                   style={{ minHeight: 42, backgroundColor: "#1E3A6D", color: "#FFFFFF", borderRadius: 8, padding: "0 18px", fontSize: 14, fontWeight: 600 }}
                   className="w-full shadow-xs transition hover:bg-[#162C54] sm:w-auto cursor-pointer"
                 >
-                  Pay all due, {inr(dueAmount)}
+                  Pay all due, {inr(payableTotal)}
                 </button>
               )}
             </div>
 
-            {/* Clean Summary Row */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+            {/* Summary from the server lab profile (FL-04) */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
               {[
-                { label: "Due now", value: inr(dueAmount), warn: dueAmount > 0, wide: false },
-                { label: "Credit limit", value: currentLab.lim ? inr(currentLab.lim) : "None", warn: false, wide: false },
-                { label: "Paid so far", value: inr(paidTotal), warn: false, wide: true },
+                { label: "Credit due", value: inr(dueAmount), warn: dueAmount > 0, wide: false },
+                { label: "Credit limit", value: canCredit ? inr(currentLab.lim) : "None", warn: false, wide: false },
+                { label: "Credit balance", value: inr(creditBalance), warn: false, wide: false },
+                { label: "Paid so far", value: inr(paidTotal), warn: false, wide: false },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -1736,6 +2080,7 @@ export function LabPortal() {
               ] as const
             ).map(([kind, heading]) => {
               const rows = myOrders.filter((o) => o.k === kind);
+              const invoiceLabel = (o: Order) => o.invoiceNumber || `Order ${o.id}`;
               return (
                 <div key={kind} className="flex flex-col gap-2.5">
                   <h2 style={{ fontSize: 19, fontWeight: 700, letterSpacing: "-0.015em", color: "#0C1B42" }}>
@@ -1757,26 +2102,22 @@ export function LabPortal() {
                             className="flex flex-col gap-3"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <b className="block text-[14.5px] font-bold text-[#0C1B42]">INV-{o.id}</b>
-                                <small className="text-[12px] text-[#5F6678]">{formatDate(o.on)}</small>
+                              <div className="min-w-0">
+                                <b className="block break-words text-[14.5px] font-bold text-[#0C1B42]">{invoiceLabel(o)}</b>
+                                <small className="text-[12px] text-[#5F6678]">
+                                  {o.invoiceNumber ? `${o.id} · ` : ""}
+                                  {formatDate(o.on)}
+                                </small>
                               </div>
-                              <span
-                                style={{
-                                  borderRadius: 999,
-                                  padding: "3px 10px",
-                                  fontSize: 11.5,
-                                  fontWeight: 600,
-                                  backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                                  color: o.paid ? "#1B7A43" : "#B3202C",
-                                }}
-                              >
-                                {o.paid ? "Paid" : "Payment due"}
-                              </span>
+                              {renderPayBadge(o, "s")}
                             </div>
-                            <div className="flex items-center justify-between border-t border-[#F1F2F6] pt-2.5">
-                              <b className="text-[16px] font-bold text-[#0C1B42] tabular-nums">{inr(getOrderTotals(o).total)}</b>
-                              <div className="flex items-center gap-1.5">
+                            {renderPayBy(o)}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F2F6] pt-2.5">
+                              <div>
+                                <b className="text-[16px] font-bold text-[#0C1B42] tabular-nums">{inr(getOrderTotals(o).total)}</b>
+                                {amountDueNote(o)}
+                              </div>
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => setViewOrder(o)}
@@ -1785,24 +2126,8 @@ export function LabPortal() {
                                 >
                                   View
                                 </button>
-                                {!o.paid && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPayModalIds([o.id])}
-                                    style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                                    className="cursor-pointer"
-                                  >
-                                    Pay now
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => downloadGstInvoicePdf(o, currentLab)}
-                                  style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 11px", fontSize: 12.5, fontWeight: 600 }}
-                                  className="cursor-pointer"
-                                >
-                                  Invoice
-                                </button>
+                                {renderPayButton(o, "0 12px")}
+                                {renderInvoiceButton(o, "0 11px")}
                               </div>
                             </div>
                           </div>
@@ -1820,37 +2145,30 @@ export function LabPortal() {
                               <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "left" }}>Invoice</th>
                               <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "right" }}>Amount (incl. GST)</th>
                               <th style={{ padding: "13px 12px", fontSize: 13, fontWeight: 600, textAlign: "center" }}>Payment</th>
-                              <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 290 }}>Action</th>
+                              <th style={{ padding: "13px 16px", fontSize: 13, fontWeight: 600, textAlign: "right", width: 320 }}>Action</th>
                             </tr>
                           </thead>
                           <tbody>
                             {rows.map((o) => (
                               <tr key={o.id} style={{ borderBottom: "1px solid #E5E7EC" }} className="hover:bg-[#F7F9FC]">
                                 <td style={{ padding: "14px 16px" }}>
-                                  <b className="block text-[14px] font-bold text-[#0C1B42]">INV-{o.id}</b>
-                                  <small className="text-[12px] text-[#5F6678]">{formatDate(o.on)}</small>
+                                  <b className="block text-[14px] font-bold text-[#0C1B42]">{invoiceLabel(o)}</b>
+                                  <small className="text-[12px] text-[#5F6678]">
+                                    {o.invoiceNumber ? `${o.id} · ` : ""}
+                                    {formatDate(o.on)}
+                                  </small>
+                                  {renderPayBy(o)}
                                 </td>
                                 <td style={{ padding: "14px 12px", textAlign: "right", fontSize: 15, fontWeight: 700, color: "#0C1B42" }} className="tabular-nums">
                                   {inr(getOrderTotals(o).total)}
+                                  {amountDueNote(o)}
                                 </td>
                                 <td style={{ padding: "14px 12px", textAlign: "center" }}>
-                                  <span
-                                    style={{
-                                      display: "inline-block",
-                                      borderRadius: 999,
-                                      padding: "4px 12px",
-                                      fontSize: 12,
-                                      fontWeight: 600,
-                                      backgroundColor: o.paid ? "#E8F7EE" : "#FEECEC",
-                                      color: o.paid ? "#1B7A43" : "#B3202C",
-                                    }}
-                                  >
-                                    {o.paid ? "Paid" : "Payment due"}
-                                  </span>
-                                  {o.how && <div className="mt-0.5 text-[11px] text-[#5F6678]">{o.how}</div>}
+                                  {renderPayBadge(o)}
+                                  {o.paid && o.how && <div className="mt-0.5 text-[11px] text-[#5F6678]">{o.how}</div>}
                                 </td>
                                 <td style={{ padding: "14px 16px", textAlign: "right" }}>
-                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => setViewOrder(o)}
@@ -1859,24 +2177,8 @@ export function LabPortal() {
                                     >
                                       View order
                                     </button>
-                                    {!o.paid && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPayModalIds([o.id])}
-                                        style={{ height: 36, borderRadius: 8, backgroundColor: "#1E3A6D", color: "#FFFFFF", padding: "0 14px", fontSize: 12.5, fontWeight: 600 }}
-                                        className="hover:bg-[#162C54] cursor-pointer"
-                                      >
-                                        Pay now
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadGstInvoicePdf(o, currentLab)}
-                                      style={{ height: 36, borderRadius: 8, border: "1px solid #D5DAE3", color: "#0C1B42", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
-                                      className="bg-white hover:border-[#1E3A6D] cursor-pointer"
-                                    >
-                                      Invoice
-                                    </button>
+                                    {renderPayButton(o)}
+                                    {renderInvoiceButton(o)}
                                   </div>
                                 </td>
                               </tr>
@@ -1889,6 +2191,9 @@ export function LabPortal() {
                 </div>
               );
             })}
+
+            {/* FL-02: server credit notes */}
+            <CreditNotesSection />
           </div>
         );
       })()}
@@ -1897,139 +2202,24 @@ export function LabPortal() {
       <OrderDetailModal
         order={viewOrder}
         onClose={() => setViewOrder(null)}
-        onPayNow={(id) => setPayModalIds([id])}
+        onPayNow={(id) => {
+          const o = orders.find((x) => x.id === id);
+          const info = o ? payInfo(o) : null;
+          if (info?.inProgress && info.openPayment) openPay([id], info.openPayment);
+          else if (info?.payable) openPay([id]);
+        }}
       />
 
-      {/* Photo Preview Modal */}
-      <Modal
-        open={!!photoModal}
-        onClose={() => setPhotoModal(null)}
-        title={photoModal?.mat.n || ""}
-      >
-        {photoModal && (
-          <div>
-            <MaterialThumb
-              materialId={photoModal.mat.id}
-              categoryId={photoModal.mat.c}
-              photos={
-                pics[photoModal.mat.id]?.[photoModal.index]
-                  ? [pics[photoModal.mat.id][photoModal.index]]
-                  : undefined
-              }
-              size="xl"
-              label={photoModal.mat.n}
-            />
-            {(pics[photoModal.mat.id]?.length || 0) > 1 && (
-              <div className="my-3 flex flex-wrap gap-2">
-                {pics[photoModal.mat.id].map((url, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() =>
-                      setPhotoModal({ mat: photoModal.mat, index: idx })
-                    }
-                    className={`h-14 w-14 overflow-hidden rounded-lg border p-0.5 cursor-pointer ${
-                      idx === photoModal.index
-                        ? "ring-2 ring-[var(--sun)]"
-                        : "border-[var(--line)]"
-                    }`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={url}
-                      alt=""
-                      className="h-full w-full object-contain"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-            <p className="mt-3 text-sm">
-              {photoModal.mat.pk} · {getCategory(photoModal.mat.c).name} ·{" "}
-              <b>{inr(photoModal.mat.p)}</b> + {photoModal.mat.g}% GST
-            </p>
-            <div className="mt-4 flex gap-2">
-              {photoModal.mat.on && photoModal.mat.st > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateCart(photoModal.mat.id, 1);
-                    setPhotoModal(null);
-                  }}
-                  className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-                >
-                  {cart[photoModal.mat.id]
-                    ? `Add one more (${cart[photoModal.mat.id]} in cart)`
-                    : "Add to cart"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setPhotoModal(null)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Payment Modal */}
-      <Modal
-        open={!!payModalIds}
-        onClose={() => setPayModalIds(null)}
-        title={
-          payModalIds
-            ? `Pay ${inr(
-                payModalIds.reduce((sum, id) => {
-                  const o = orders.find((x) => x.id === id);
-                  return o ? sum + getOrderTotals(o).total : sum;
-                }, 0)
-              )}`
-            : ""
-        }
-      >
-        {payModalIds && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              payOrders(payModalIds, payMethod);
-              setPayModalIds(null);
-            }}
-            className="grid gap-3"
-          >
-            <label className="grid gap-1 text-sm font-semibold">
-              Method for {payModalIds.length} invoice
-              {payModalIds.length > 1 ? "s" : ""}
-              <select
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-3 py-1.5 font-normal"
-              >
-                <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
-                <option value="Net banking">Net banking</option>
-              </select>
-            </label>
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-              >
-                Proceed to pay
-              </button>
-              <button
-                type="button"
-                onClick={() => setPayModalIds(null)}
-                className="min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      {/* FL-01 / FL-13 / FL-17: server-side payment start; paid only via the gateway webhook */}
+      {payModal && (
+        <PayOrdersModal
+          orderIds={payModal.ids}
+          amountDue={payModalDue}
+          existing={payModal.existing}
+          onClose={() => setPayModal(null)}
+          onChanged={() => setPaymentsTick((t) => t + 1)}
+        />
+      )}
     </section>
   );
 }

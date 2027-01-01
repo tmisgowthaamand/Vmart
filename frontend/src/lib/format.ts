@@ -1,7 +1,5 @@
-import { MaterialOrderItem, Order, OrderTotals, Outlab, PaymentStatus, TestSample, Lab } from "@/types/vmart";
+import { MaterialOrderItem, Order, OrderTotals, PaymentStatus, TestSample } from "@/types/vmart";
 import { ORDER_STATUSES, PAYMENT_STATUS_LABELS, SAMPLE_STATUSES, SELLER } from "./constants";
-import { getStoredSessionMeta } from "./api";
-import { downloadAuthed, notifyFileError, openReportLink, portalRoleOf } from "./files";
 
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -179,35 +177,4 @@ export function downloadBlob(filename: string, blob: Blob) {
   a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
-
-// ---------- Legacy wrappers (FC-02, FC-03) ----------
-// The browser no longer builds invoice or report PDFs. These keep the old
-// names working for the portals and delegate to the server endpoints.
-// Prefer the store functions downloadInvoicePdf / downloadReport, which return
-// a StoreResult.
-
-/** @deprecated Use store.downloadInvoicePdf(invoiceIdOf(order)). Downloads the SERVER invoice PDF. */
-export function downloadGstInvoicePdf(order: Order, _lab?: Lab): void {
-  void _lab;
-  const meta = getStoredSessionMeta();
-  const role = meta ? portalRoleOf(meta.role) : "lab";
-  if (role === "outlab") return;
-  const invoiceId = invoiceIdOf(order);
-  downloadAuthed(`/${role}/invoices/${encodeURIComponent(invoiceId)}/pdf`, `${invoiceId}.pdf`).catch(notifyFileError);
-}
-
-/** @deprecated Use store.downloadReport(sampleId). Opens the server report via a single-use link. */
-export function downloadSampleReport(
-  sample: TestSample,
-  _order?: Order,
-  _outlab?: Outlab,
-  _uploadedFile?: File
-): void {
-  void _order;
-  void _outlab;
-  void _uploadedFile;
-  const meta = getStoredSessionMeta();
-  const role = meta ? portalRoleOf(meta.role) : "lab";
-  openReportLink(role, sample.sid).catch(notifyFileError);
 }

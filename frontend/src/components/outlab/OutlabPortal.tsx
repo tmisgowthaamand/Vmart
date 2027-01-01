@@ -7,10 +7,10 @@ import {
   Download,
   Eye,
   FileCheck2,
-  FileUp,
   FlaskConical,
   Inbox,
   IndianRupee,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -19,35 +19,118 @@ import {
   Upload,
   User,
 } from "lucide-react";
-import { REJECTION_REASONS, SAMPLE_STATUSES } from "@/lib/constants";
-import {
-  buildCsvBlob,
-  downloadBlob,
-  downloadSampleReport,
-  formatDate,
-  formatIsoDate,
-  getSampleStatusLabel,
-  inr,
-  matchesQuery,
-} from "@/lib/format";
+import { REJECTION_OTHER_MAX, REJECTION_REASONS, buildRejectionReason } from "@/lib/constants";
+import { validateCsvFile, validateReportFile } from "@/lib/files";
+import { formatDate, inr, matchesQuery } from "@/lib/format";
 import { useVMart } from "@/lib/store";
-import { LabTest, TestOrder, TestSample } from "@/types/vmart";
+import { ImportResult, LabTest, TestOrder, TestSample } from "@/types/vmart";
 import { Modal } from "../SharedUI";
+import {
+  STATUS_RECEIVED,
+  STATUS_REPORT_READY,
+  SampleReportActions,
+  SampleStatusSelect,
+  TestStatusBadge,
+  istDay,
+  maskPhone,
+  sampleStatusBadgeClass,
+  sampleStatusLabel,
+  shouldMaskPhone,
+  testState,
+} from "./SampleControls";
 
-function sampleStatusBadgeClass(status: number): string {
-  if (status < 0) return "bg-[#FCECEC] text-[#A82020] border border-[#F5CACA]";
-  if (status === 4)
-    return "bg-[#E7F5EC] text-[#17693A] border border-[#C6E8D2]";
-  if (status === 3)
-    return "bg-[#FFF8E8] text-[#8A5A00] border border-[#F0D99B]";
-  return "bg-[#EEF2FA] text-[#1E3A6D] border border-[#D4DAF2]";
+/** Select value used for the free-text rejection reason (FO-10). */
+const REJECT_OTHER = "__other__";
+const MAX_SUMMARY = 4000;
+/** Server limits (TestOutlabUpsertRequest). */
+const MAX_TEST_NAME = 200;
+const MAX_DEPARTMENT = 100;
+const MAX_SAMPLE_STORAGE = 300;
+const MIN_TAT_DAYS = 1;
+const MAX_TAT_DAYS = 180;
+const MIN_RATE = 1;
+const MAX_RATE = 10_000_000;
+
+const inputClass =
+  "min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]";
+const primaryBtn =
+  "inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer disabled:cursor-wait disabled:opacity-60";
+const secondaryBtn =
+  "min-h-[44px] rounded-lg border border-[#E5E7EC] px-4 py-2 text-sm font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60";
+
+function InlineError({ message }: { message: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="rounded-lg border border-[#F5CACA] bg-[#FCECEC] px-3 py-2 text-sm font-semibold text-[#A82020]">
+      {message}
+    </p>
+  );
 }
 
-function sampleSelectToneClass(status: number): string {
-  if (status === 3) {
-    return "border-[#F0D99B] bg-[#FFF8E8] text-[#8A5A00]";
-  }
-  return "border-[#D4DAF2] bg-[#EEF2FA] text-[#1E3A6D]";
+/**
+ * FO-09: full mobile only while the sample is being worked on. After Report
+ * ready / Rejected the API sends a masked number (serverMasked); "Show number"
+ * fetches the full number for this sample (audited, 5 per minute). The number
+ * is kept in this component's state only and never stored.
+ */
+function PatientPhone({
+  phone,
+  status,
+  sampleId,
+  serverMasked,
+}: {
+  phone: string;
+  status: number;
+  sampleId: string;
+  serverMasked?: boolean;
+}) {
+  const { revealPatientPhone } = useVMart();
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  if (!phone) return null;
+
+  const tel = (p: string) => (
+    <a href={`tel:${p.replace(/\s+/g, "")}`} className="tabular-nums hover:text-[#1E3A6D] hover:underline">
+      {p}
+    </a>
+  );
+  if (revealed) return tel(revealed);
+
+  const masked = !!serverMasked || shouldMaskPhone(status);
+  if (!masked) return tel(phone);
+
+  const show = async () => {
+    setLoading(true);
+    const res = await revealPatientPhone(sampleId);
+    setLoading(false);
+    if (res.ok && res.data) setRevealed(res.data);
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <span className="tabular-nums" title="Hidden after the report is ready or the sample is rejected">
+        {serverMasked ? phone : maskPhone(phone)}
+      </span>
+      <button
+        type="button"
+        disabled={loading}
+        onClick={() => void show()}
+        aria-label={`Show the patient's number for ${sampleId}`}
+        className="font-semibold text-[#1E3A6D] underline underline-offset-2 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+      >
+        {loading ? "Loading…" : "Show number"}
+      </button>
+    </span>
+  );
+}
+
+/** Summary-only and file reports both show the result summary text (FO-02). */
+function ResultSummary({ sample }: { sample: TestSample }) {
+  if (sample.s !== STATUS_REPORT_READY || !sample.res) return null;
+  return (
+    <div className="mt-1 line-clamp-3 whitespace-pre-line break-words text-xs text-[#17693A]" title={sample.res}>
+      Result: {sample.res}
+    </div>
+  );
 }
 
 export function OutlabPortal() {
@@ -56,7 +139,6 @@ export function OutlabPortal() {
     activeTab,
     tests,
     orders,
-    reportFiles,
     getLab,
     getOutlab,
     saveTest,
@@ -64,7 +146,9 @@ export function OutlabPortal() {
     importTestsCsv,
     updateSampleStatus,
     uploadSampleReport,
-    showToast,
+    exportSamplesCsv,
+    downloadReport,
+    downloadCsvTemplate,
   } = useVMart();
 
   const currentOutlab = user ? getOutlab(user.id) : undefined;
@@ -78,56 +162,59 @@ export function OutlabPortal() {
 
   // Filters - my tests
   const [mtQ, setMtQ] = useState("");
-  const [mtStatus, setMtStatus] = useState<"" | "live" | "waiting" | "hidden">(
-    ""
-  );
+  const [mtStatus, setMtStatus] = useState<"" | "live" | "waiting" | "hidden">("");
 
-  // Modals
+  // In-flight flags
+  const [statusBusySid, setStatusBusySid] = useState<string | null>(null);
+  const [viewingSid, setViewingSid] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [toggleBusyId, setToggleBusyId] = useState<string | null>(null);
+
+  // Reject modal
   const [rejSample, setRejSample] = useState<TestSample | null>(null);
-  const [rejReason, setRejReason] = useState(REJECTION_REASONS[0]);
+  const [rejReason, setRejReason] = useState<string>(REJECTION_REASONS[0]);
+  const [rejOther, setRejOther] = useState("");
+  const [rejErr, setRejErr] = useState("");
+  const [rejBusy, setRejBusy] = useState(false);
 
+  // Report modal
   const [repModal, setRepModal] = useState<TestSample | null>(null);
   const [repSummary, setRepSummary] = useState("");
   const [repFile, setRepFile] = useState<File | undefined>(undefined);
   const [repErr, setRepErr] = useState("");
+  const [repBusy, setRepBusy] = useState(false);
 
-  const [testModal, setTestModal] = useState<{ open: boolean; item?: LabTest }>(
-    {
-      open: false,
-    }
-  );
-  const [testForm, setTestForm] = useState({
-    n: "",
-    d: "",
-    sm: "",
-    days: "3",
-    c: "",
-  });
+  // Test modal
+  const [testModal, setTestModal] = useState<{ open: boolean; item?: LabTest }>({ open: false });
+  const [testForm, setTestForm] = useState({ n: "", d: "", sm: "", days: "3", c: "" });
+  const [testErr, setTestErr] = useState("");
+  const [testBusy, setTestBusy] = useState(false);
 
+  // CSV import modal
   const [csvOpen, setCsvOpen] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | undefined>(undefined);
+  const [csvErr, setCsvErr] = useState("");
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvResult, setCsvResult] = useState<ImportResult | null>(null);
 
   const allMySamples = useMemo(() => {
     if (!currentOutlab) return [];
     return orders.flatMap((o) =>
       o.k === "t"
-        ? o.sm
-            .filter((x) => x.ol === currentOutlab.id)
-            .map((x) => ({ order: o, sample: x }))
+        ? o.sm.filter((x) => x.ol === currentOutlab.id).map((x) => ({ order: o as TestOrder, sample: x }))
         : []
     );
   }, [orders, currentOutlab]);
 
   const filteredSamples = useMemo(() => {
     return allMySamples.filter(({ order, sample }) => {
-      const iso = formatIsoDate(order.on);
+      // FO-13: IST calendar day, same as the API's from/to filter.
+      const day = istDay(order.on);
       return (
-        matchesQuery(
-          order.pat.n + sample.sid + sample.n + order.pat.ref + order.id,
-          sq
-        ) &&
+        matchesQuery(order.pat.n + sample.sid + sample.n + order.pat.ref + order.id, sq) &&
         (!ss || String(sample.s) === ss) &&
-        (!fromDate || iso >= fromDate) &&
-        (!toDate || iso <= toDate)
+        (!fromDate || day >= fromDate) &&
+        (!toDate || day <= toDate)
       );
     });
   }, [allMySamples, sq, ss, fromDate, toDate]);
@@ -140,10 +227,7 @@ export function OutlabPortal() {
   const filteredTests = useMemo(() => {
     return outlabTests.filter((t) => {
       if (!matchesQuery(t.n + t.d + t.sm, mtQ)) return false;
-      if (mtStatus === "live") return t.on && t.p != null;
-      if (mtStatus === "waiting") return t.p == null;
-      if (mtStatus === "hidden") return !t.on && t.p != null;
-      return true;
+      return !mtStatus || testState(t) === mtStatus;
     });
   }, [outlabTests, mtQ, mtStatus]);
 
@@ -159,114 +243,226 @@ export function OutlabPortal() {
     s1: allMySamples.filter((z) => z.sample.s === 1).length,
     s2: allMySamples.filter((z) => z.sample.s === 2).length,
     s3: allMySamples.filter((z) => z.sample.s === 3).length,
-    s4: allMySamples.filter((z) => z.sample.s === 4).length,
+    s4: allMySamples.filter((z) => z.sample.s === STATUS_REPORT_READY).length,
     rej: allMySamples.filter((z) => z.sample.s < 0).length,
-    inProg: allMySamples.filter((z) => z.sample.s > 0 && z.sample.s < 4).length,
+    inProg: allMySamples.filter((z) => z.sample.s > 0 && z.sample.s < STATUS_REPORT_READY).length,
+    // Own rate only (never a lab price). All time, not the AVMLabs payable figure (FO-11).
     earnings: allMySamples
-      .filter((z) => z.sample.s === 4)
+      .filter((z) => z.sample.s === STATUS_REPORT_READY)
       .reduce((a, z) => a + z.sample.c, 0),
   };
 
   const testCounts = {
     all: outlabTests.length,
-    live: outlabTests.filter((t) => t.on && t.p != null).length,
-    waiting: outlabTests.filter((t) => t.p == null).length,
-    hidden: outlabTests.filter((t) => !t.on && t.p != null).length,
+    live: outlabTests.filter((t) => testState(t) === "live").length,
+    waiting: outlabTests.filter((t) => testState(t) === "waiting").length,
+    hidden: outlabTests.filter((t) => testState(t) === "hidden").length,
   };
 
-  const handleDownloadOrderList = () => {
-    if (!filteredSamples.length) {
-      showToast("No samples to download");
+  const labLabel = (order: TestOrder) => {
+    const l = getLab(order.lab);
+    return l ? `${l.n}, ${l.city}` : order.labName || order.lab;
+  };
+
+  // FO-01: server export (audited) with the current filters.
+  const handleDownloadOrderList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportSamplesCsv({
+        q: sq.trim() || undefined,
+        status: ss === "" ? undefined : Number(ss),
+        from: fromDate || undefined,
+        to: toDate || undefined,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleViewReport = async (sample: TestSample) => {
+    if (viewingSid) return;
+    setViewingSid(sample.sid);
+    try {
+      await downloadReport(sample.sid, "open");
+    } finally {
+      setViewingSid(null);
+    }
+  };
+
+  // FO-04: next step only, no optimistic change (the select stays on the server value).
+  const handleAdvance = async (sample: TestSample, next: number) => {
+    if (statusBusySid) return;
+    setStatusBusySid(sample.sid);
+    try {
+      await updateSampleStatus(sample.sid, next);
+    } finally {
+      setStatusBusySid(null);
+    }
+  };
+
+  const openRejectModal = (sample: TestSample) => {
+    setRejSample(sample);
+    setRejReason(REJECTION_REASONS[0]);
+    setRejOther("");
+    setRejErr("");
+  };
+
+  const closeRejectModal = () => {
+    if (!rejBusy) setRejSample(null);
+  };
+
+  const submitReject = async () => {
+    if (!rejSample || rejBusy) return;
+    const reason =
+      rejReason === REJECT_OTHER ? buildRejectionReason("Other", rejOther) : buildRejectionReason(rejReason);
+    if (!reason) {
+      setRejErr(`Describe the reason (up to ${REJECTION_OTHER_MAX} characters).`);
       return;
     }
-    const rows = [
-      [
-        "Sample ID",
-        "Order",
-        "Order date",
-        "Patient name",
-        "Age",
-        "Sex",
-        "Mobile",
-        "Sample reference",
-        "Referring doctor",
-        "Test",
-        "Sample and storage",
-        "Sent by",
-        "Status",
-      ],
-      ...filteredSamples.map(({ order, sample }) => {
-        const l = getLab(order.lab);
-        return [
-          sample.sid,
-          order.id,
-          formatIsoDate(order.on),
-          order.pat.n,
-          order.pat.age,
-          order.pat.sex,
-          order.pat.ph,
-          order.pat.ref,
-          order.pat.dr,
-          sample.n,
-          sample.sm,
-          l ? `${l.n}, ${l.city}` : order.lab,
-          getSampleStatusLabel(sample),
-        ];
-      }),
-    ];
-    downloadBlob(
-      `vmart-order-list-${formatIsoDate(Date.now())}.csv`,
-      buildCsvBlob(rows)
-    );
-    showToast("Order list CSV downloaded");
-  };
-
-  const handleDownloadTemplate = () => {
-    downloadBlob(
-      "tests-template.csv",
-      buildCsvBlob([
-        [
-          "Test name",
-          "Department",
-          "Sample and storage",
-          "Report in days",
-          "Outlab rate",
-        ],
-        ["Sample test", "Molecular", "EDTA blood 2-8 C", 3, 1000],
-      ])
-    );
-  };
-
-  const openTestForm = (t?: LabTest) => {
-    setTestForm(
-      t
-        ? {
-            n: t.n,
-            d: t.d,
-            sm: t.sm,
-            days: String(t.days),
-            c: String(t.c),
-          }
-        : { n: "", d: "", sm: "", days: "3", c: "" }
-    );
-    setTestModal({ open: true, item: t });
+    setRejErr("");
+    setRejBusy(true);
+    try {
+      const res = await updateSampleStatus(rejSample.sid, -1, reason);
+      if (res.ok) setRejSample(null);
+      else setRejErr(res.error || "The sample could not be rejected.");
+    } finally {
+      setRejBusy(false);
+    }
   };
 
   const openReportModal = (sample: TestSample) => {
+    if (sample.s < STATUS_RECEIVED) return;
     setRepModal(sample);
     setRepSummary(sample.res);
     setRepFile(undefined);
     setRepErr("");
   };
 
-  const handleToggleTest = (t: LabTest) => {
+  const closeReportModal = () => {
+    if (!repBusy) setRepModal(null);
+  };
+
+  const submitReport = async () => {
+    if (!repModal || repBusy) return;
+    if (repModal.s >= 0 && repModal.s < STATUS_RECEIVED) {
+      setRepErr("Mark the sample as Received before uploading the report.");
+      return;
+    }
+    if (!repFile && !repSummary.trim()) {
+      setRepErr("Add a result summary or a report file.");
+      return;
+    }
+    if (repFile) {
+      const fileErr = validateReportFile(repFile);
+      if (fileErr) {
+        setRepErr(fileErr);
+        return;
+      }
+    }
+    setRepErr("");
+    setRepBusy(true);
+    try {
+      const res = await uploadSampleReport(repModal.sid, repSummary, repFile);
+      if (res.ok) setRepModal(null);
+      else setRepErr(res.error || "The report could not be uploaded.");
+    } finally {
+      setRepBusy(false);
+    }
+  };
+
+  const openTestForm = (t?: LabTest) => {
+    setTestForm(
+      t ? { n: t.n, d: t.d, sm: t.sm, days: String(t.days), c: String(t.c) } : { n: "", d: "", sm: "", days: "3", c: "" }
+    );
+    setTestErr("");
+    setTestModal({ open: true, item: t });
+  };
+
+  const closeTestModal = () => {
+    if (!testBusy) setTestModal({ open: false });
+  };
+
+  const submitTest = async () => {
+    if (testBusy) return;
+    const n = testForm.n.trim();
+    const d = testForm.d.trim();
+    const sm = testForm.sm.trim();
+    const days = Number(testForm.days);
+    const rate = Number(testForm.c);
+    if (!n || !d || !sm) {
+      setTestErr("Fill in the name, department and sample and storage.");
+      return;
+    }
+    if (!Number.isInteger(days) || days < MIN_TAT_DAYS || days > MAX_TAT_DAYS) {
+      setTestErr(`Report in (days) must be a whole number from ${MIN_TAT_DAYS} to ${MAX_TAT_DAYS}.`);
+      return;
+    }
+    if (!Number.isFinite(rate) || rate < MIN_RATE || rate > MAX_RATE) {
+      setTestErr(`Your rate must be at least ₹${MIN_RATE}.`);
+      return;
+    }
+    setTestErr("");
+    setTestBusy(true);
+    try {
+      // Outlab payload: name, department, sample, TAT and own rate only. No lab price.
+      const res = await saveTest(testModal.item?.id || null, { ol: currentOutlab.id, n, d, sm, days, c: rate });
+      if (res.ok) setTestModal({ open: false });
+      else setTestErr(res.error || "The test could not be saved.");
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
+  // FO-06: await the server; the store updates the row from the response.
+  const handleToggleTest = async (t: LabTest) => {
+    if (toggleBusyId) return;
     if (t.on) {
       const ok = window.confirm(
-        `Hide "${t.n}" from ordering labs? Existing orders and invoices will be kept.`
+        `Turn off "${t.n}"? Labs will not be able to order it. Existing orders and invoices will be kept.`
       );
       if (!ok) return;
     }
-    toggleTest(t.id);
+    setToggleBusyId(t.id);
+    try {
+      await toggleTest(t.id);
+    } finally {
+      setToggleBusyId(null);
+    }
+  };
+
+  const openCsvModal = () => {
+    setCsvFile(undefined);
+    setCsvErr("");
+    setCsvResult(null);
+    setCsvOpen(true);
+  };
+
+  const closeCsvModal = () => {
+    if (!csvBusy) setCsvOpen(false);
+  };
+
+  const submitCsv = async () => {
+    if (csvBusy) return;
+    if (!csvFile) {
+      setCsvErr("Choose a CSV file.");
+      return;
+    }
+    const fileErr = validateCsvFile(csvFile);
+    if (fileErr) {
+      setCsvErr(fileErr);
+      return;
+    }
+    setCsvErr("");
+    setCsvResult(null);
+    setCsvBusy(true);
+    try {
+      const res = await importTestsCsv(currentOutlab.id, csvFile, false);
+      if (res.ok && res.data) setCsvResult(res.data);
+      else if (!res.ok) setCsvErr(res.error || "The file could not be imported.");
+    } finally {
+      setCsvBusy(false);
+    }
   };
 
   const clearSampleFilters = () => {
@@ -286,16 +482,47 @@ export function OutlabPortal() {
     { label: "Rejected", value: "-1", count: sampleCounts.rej },
   ];
 
-  const testChips: {
-    label: string;
-    value: "" | "live" | "waiting" | "hidden";
-    count: number;
-  }[] = [
+  const testChips: { label: string; value: "" | "live" | "waiting" | "hidden"; count: number }[] = [
     { label: "All", value: "", count: testCounts.all },
     { label: "Live", value: "live", count: testCounts.live },
-    { label: "Waiting", value: "waiting", count: testCounts.waiting },
-    { label: "Hidden", value: "hidden", count: testCounts.hidden },
+    { label: "Waiting for AVMLabs", value: "waiting", count: testCounts.waiting },
+    { label: "Not live", value: "hidden", count: testCounts.hidden },
   ];
+
+  const renderToggleButton = (t: LabTest) => {
+    const busy = toggleBusyId === t.id;
+    const label = t.on ? "Turn off" : "Turn on";
+    return (
+      <button
+        type="button"
+        onClick={() => handleToggleTest(t)}
+        disabled={!!toggleBusyId}
+        aria-label={`${label} ${t.n}`}
+        title={label}
+        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer disabled:cursor-wait disabled:opacity-60"
+      >
+        {busy ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : t.on ? (
+          <CircleMinus className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Eye className="h-4 w-4" aria-hidden="true" />
+        )}
+      </button>
+    );
+  };
+
+  const renderEditButton = (t: LabTest) => (
+    <button
+      type="button"
+      onClick={() => openTestForm(t)}
+      aria-label={`Edit ${t.n}`}
+      title="Edit"
+      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
+    >
+      <Pencil className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
 
   return (
     <section
@@ -306,33 +533,32 @@ export function OutlabPortal() {
       {/* SAMPLES QUEUE */}
       {activeTab === "samples" && (
         <div className="space-y-3.5 sm:space-y-4">
-          {/* Header */}
           <div className="flex items-start justify-between gap-3 sm:items-end">
             <div className="min-w-0">
               <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#0C1B42] sm:text-[30px]">
                 Test/service orders
               </h1>
-              <div
-                className="mt-2 rounded-full bg-[#BA8835]"
-                style={{ width: 46, height: 3 }}
-                aria-hidden="true"
-              />
+              <div className="mt-2 rounded-full bg-[#BA8835]" style={{ width: 46, height: 3 }} aria-hidden="true" />
             </div>
 
-            {/* Compact icon button on phone, full button on sm+ */}
             <button
               type="button"
               onClick={handleDownloadOrderList}
-              title="Download order list CSV"
+              disabled={exporting}
+              title="Download order list CSV (uses the current filters)"
               aria-label="Download order list CSV"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1E3A6D] text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer sm:h-auto sm:min-h-[42px] sm:w-auto sm:px-4 sm:py-2"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1E3A6D] text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer disabled:cursor-wait disabled:opacity-60 sm:h-auto sm:min-h-[42px] sm:w-auto sm:px-4 sm:py-2"
             >
-              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {exporting ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
               <span className="hidden sm:inline">Download order list</span>
             </button>
           </div>
 
-          {/* 4 Icon Summary KPIs */}
+          {/* KPIs */}
           <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:gap-3">
             <div className="rounded-xl border border-[#E5E7EC] bg-white p-3 sm:p-4">
               <div className="flex items-center gap-2 text-xs font-medium text-[#5F6678]">
@@ -371,11 +597,11 @@ export function OutlabPortal() {
             </div>
 
             <div className="rounded-xl border border-[#E5E7EC] bg-white p-3 sm:p-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#5F6678]">
+              <div className="flex items-start gap-2 text-xs font-medium text-[#5F6678]">
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#F1F2F6] text-[#4F5870]">
                   <IndianRupee className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
-                <span className="truncate">Your earnings</span>
+                <span className="leading-tight">Earned (reports ready, all time)</span>
               </div>
               <div className="mt-1.5 text-[19px] font-bold leading-none tabular-nums text-[#0C1B42] sm:text-2xl">
                 {inr(sampleCounts.earnings)}
@@ -383,9 +609,8 @@ export function OutlabPortal() {
             </div>
           </div>
 
-          {/* Compact Filter Bar */}
+          {/* Filters */}
           <div className="space-y-2.5">
-            {/* Mobile (< 768px): single-row Search + collapsible Dates toggle */}
             <div className="flex items-center gap-2 md:hidden">
               <div className="relative min-w-0 flex-1">
                 <Search
@@ -396,6 +621,7 @@ export function OutlabPortal() {
                   type="search"
                   value={sq}
                   onChange={(e) => setSq(e.target.value)}
+                  maxLength={100}
                   placeholder="Patient, sample or test"
                   aria-label="Search samples"
                   className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white pl-9 pr-3 py-2 text-sm text-[#0C1B42] placeholder:text-[#6B7287] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
@@ -413,31 +639,28 @@ export function OutlabPortal() {
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                 <span>Dates</span>
-                {hasDateFilters && (
-                  <span
-                    className="h-2 w-2 rounded-full bg-[#BA8835]"
-                    aria-hidden="true"
-                  />
-                )}
+                {hasDateFilters && <span className="h-2 w-2 rounded-full bg-[#BA8835]" aria-hidden="true" />}
               </button>
             </div>
 
             {showDates && (
               <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EC] bg-white p-3 md:hidden">
                 <label className="grid gap-1 text-[11px] font-semibold text-[#4F5870]">
-                  Ordered from
+                  Ordered from (IST)
                   <input
                     type="date"
                     value={fromDate}
+                    max={toDate || undefined}
                     onChange={(e) => setFromDate(e.target.value)}
                     className="min-h-[40px] w-full rounded-lg border border-[#7F8BA3] bg-white px-2 text-xs font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
                   />
                 </label>
                 <label className="grid gap-1 text-[11px] font-semibold text-[#4F5870]">
-                  Ordered to
+                  Ordered to (IST)
                   <input
                     type="date"
                     value={toDate}
+                    min={fromDate || undefined}
                     onChange={(e) => setToDate(e.target.value)}
                     className="min-h-[40px] w-full rounded-lg border border-[#7F8BA3] bg-white px-2 text-xs font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
                   />
@@ -445,7 +668,6 @@ export function OutlabPortal() {
               </div>
             )}
 
-            {/* Tablet / Desktop (>= 768px): compact single-row toolbar */}
             <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto] items-center gap-2.5 md:grid">
               <div className="relative">
                 <Search
@@ -456,6 +678,7 @@ export function OutlabPortal() {
                   type="search"
                   value={sq}
                   onChange={(e) => setSq(e.target.value)}
+                  maxLength={100}
                   placeholder="Patient, sample or test"
                   aria-label="Search samples"
                   className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white pl-9 pr-3 py-2 text-sm text-[#0C1B42] placeholder:text-[#6B7287] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
@@ -464,15 +687,19 @@ export function OutlabPortal() {
               <input
                 type="date"
                 value={fromDate}
+                max={toDate || undefined}
                 onChange={(e) => setFromDate(e.target.value)}
-                aria-label="Ordered from"
+                aria-label="Ordered from (IST)"
+                title="Ordered from (IST)"
                 className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white px-3 text-sm text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
               />
               <input
                 type="date"
                 value={toDate}
+                min={fromDate || undefined}
                 onChange={(e) => setToDate(e.target.value)}
-                aria-label="Ordered to"
+                aria-label="Ordered to (IST)"
+                title="Ordered to (IST)"
                 className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white px-3 text-sm text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
               />
               <button
@@ -485,7 +712,6 @@ export function OutlabPortal() {
               </button>
             </div>
 
-            {/* Single horizontally scrollable status chip strip */}
             <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {sampleChips.map((chip) => {
                 const active = ss === chip.value;
@@ -502,13 +728,7 @@ export function OutlabPortal() {
                     }`}
                   >
                     <span>{chip.label}</span>
-                    <span
-                      className={`tabular-nums ${
-                        active ? "text-white/85" : "text-[#5F6678]"
-                      }`}
-                    >
-                      {chip.count}
-                    </span>
+                    <span className={`tabular-nums ${active ? "text-white/85" : "text-[#5F6678]"}`}>{chip.count}</span>
                   </button>
                 );
               })}
@@ -526,9 +746,7 @@ export function OutlabPortal() {
 
           {filteredSamples.length === 0 ? (
             <div className="rounded-xl border border-[#E5E7EC] bg-white px-5 py-10 text-center">
-              <p className="text-sm font-medium text-[#4F5870]">
-                No samples match your filters.
-              </p>
+              <p className="text-sm font-medium text-[#4F5870]">No samples match your filters.</p>
               {hasSampleFilters && (
                 <button
                   type="button"
@@ -541,195 +759,99 @@ export function OutlabPortal() {
             </div>
           ) : (
             <>
-              {/* Mobile / Foldable / Tablet Cards (< 1024px) */}
+              {/* Cards (< 1024px) */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
-                {filteredSamples.map(({ order, sample }) => {
-                  const lab = getLab(order.lab);
-                  return (
-                    <article
-                      key={sample.sid}
-                      className="flex flex-col gap-3 rounded-xl border border-[#E5E7EC] bg-white p-3.5 sm:p-4"
-                    >
-                      <div className="flex items-start justify-between gap-2 border-b border-[#E5E7EC] pb-2.5">
+                {filteredSamples.map(({ order, sample }) => (
+                  <article
+                    key={sample.sid}
+                    className="flex flex-col gap-3 rounded-xl border border-[#E5E7EC] bg-white p-3.5 sm:p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2 border-b border-[#E5E7EC] pb-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-bold text-[#0C1B42]">{sample.sid}</div>
+                        <div className="text-xs text-[#5F6678]">
+                          {order.id} · {formatDate(order.on)}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sampleStatusBadgeClass(sample.s)}`}
+                      >
+                        {sampleStatusLabel(sample.s)}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 text-[13px]">
+                      <div className="flex items-start gap-2.5">
+                        <User className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]" aria-hidden="true" />
                         <div className="min-w-0">
-                          <div className="text-[15px] font-bold text-[#0C1B42]">
-                            {sample.sid}
-                          </div>
+                          <div className="font-semibold text-[#0C1B42] break-words">{order.pat.n}</div>
                           <div className="text-xs text-[#5F6678]">
-                            {order.id} · {formatDate(order.on)}
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sampleStatusBadgeClass(
-                            sample.s
-                          )}`}
-                        >
-                          {sample.s < 0
-                            ? "Rejected"
-                            : sample.s === 4
-                            ? "Report ready"
-                            : SAMPLE_STATUSES[sample.s]}
-                        </span>
-                      </div>
-
-                      <div className="space-y-2 text-[13px]">
-                        <div className="flex items-start gap-2.5">
-                          <User
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]"
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[#0C1B42] break-words">
-                              {order.pat.n}
-                            </div>
-                            <div className="text-xs text-[#5F6678]">
-                              {order.pat.age}, {order.pat.sex}
-                              {order.pat.ph ? (
-                                <>
-                                  {" · "}
-                                  <a
-                                    href={`tel:${order.pat.ph.replace(/\s+/g, "")}`}
-                                    className="tabular-nums hover:text-[#1E3A6D] hover:underline"
-                                  >
-                                    {order.pat.ph}
-                                  </a>
-                                </>
-                              ) : null}
-                              {" · Ref "}
-                              {order.pat.ref}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5">
-                          <TestTubeDiagonal
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]"
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[#0C1B42] break-words">
-                              {sample.n}
-                            </div>
-                            <div className="text-xs text-[#5F6678] break-words">
-                              {sample.sm}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5">
-                          <Building2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]"
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0 text-xs text-[#4F5870] break-words">
-                            {lab ? `${lab.n}, ${lab.city}` : order.lab}
-                          </div>
-                        </div>
-
-                        {sample.s < 0 && sample.why && (
-                          <div className="rounded-lg bg-[#FCECEC] px-3 py-2 text-xs text-[#A82020]">
-                            Reason: {sample.why}
-                          </div>
-                        )}
-                      </div>
-
-                      {sample.s >= 0 && (
-                        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[#E5E7EC] pt-2.5">
-                          {sample.s < 4 ? (
-                            <select
-                              value={String(sample.s)}
-                              onChange={(e) => {
-                                if (e.target.value === "-1") {
-                                  setRejSample(sample);
-                                  setRejReason(REJECTION_REASONS[0]);
-                                } else {
-                                  updateSampleStatus(
-                                    sample.sid,
-                                    Number(e.target.value)
-                                  );
-                                }
-                              }}
-                              aria-label={`Status of ${sample.sid}`}
-                              className={`h-9 w-auto max-w-[152px] rounded-full border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#BA8835] cursor-pointer ${sampleSelectToneClass(
-                                sample.s
-                              )}`}
-                            >
-                              {SAMPLE_STATUSES.slice(0, 4).map((st, idx) => (
-                                <option
-                                  key={st}
-                                  value={String(idx)}
-                                  className="bg-white text-[#0C1B42]"
-                                >
-                                  {st}
-                                </option>
-                              ))}
-                              <option
-                                value="-1"
-                                className="bg-white text-[#A82020]"
-                              >
-                                Reject sample
-                              </option>
-                            </select>
-                          ) : (
-                            <span className="text-xs font-medium text-[#5F6678]">
-                              Report uploaded
-                            </span>
-                          )}
-
-                          {sample.s === 4 ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadSampleReport(
-                                    sample,
-                                    order as TestOrder,
-                                    currentOutlab,
-                                    reportFiles[sample.sid]
-                                  )
-                                }
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#1E3A6D] px-3 text-xs font-semibold text-[#1E3A6D] hover:bg-[#EEF2FA] cursor-pointer"
-                              >
-                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                                View
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openReportModal(sample)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EC] px-3 text-xs font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-                              >
-                                <FileUp
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
+                            {order.pat.age}, {order.pat.sex}
+                            {order.pat.ph ? (
+                              <>
+                                {" · "}
+                                <PatientPhone
+                                  phone={order.pat.ph}
+                                  status={sample.s}
+                                  sampleId={sample.sid}
+                                  serverMasked={order.pat.phMasked}
                                 />
-                                Replace
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => openReportModal(sample)}
-                              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold cursor-pointer transition-colors ${
-                                sample.s === 3
-                                  ? "bg-[#1E3A6D] text-white hover:bg-[#162C54]"
-                                  : "border border-[#1E3A6D] text-[#1E3A6D] hover:bg-[#EEF2FA]"
-                              }`}
-                            >
-                              <FileUp
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                              Upload
-                            </button>
-                          )}
+                              </>
+                            ) : null}
+                            {" · Ref "}
+                            {order.pat.ref}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <TestTubeDiagonal className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#0C1B42] break-words">{sample.n}</div>
+                          <div className="text-xs text-[#5F6678] break-words">{sample.sm}</div>
+                          <ResultSummary sample={sample} />
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#5F6678]" aria-hidden="true" />
+                        <div className="min-w-0 text-xs text-[#4F5870] break-words">{labLabel(order)}</div>
+                      </div>
+
+                      {sample.s < 0 && sample.why && (
+                        <div className="rounded-lg bg-[#FCECEC] px-3 py-2 text-xs text-[#A82020]">
+                          Reason: {sample.why}
                         </div>
                       )}
-                    </article>
-                  );
-                })}
+                    </div>
+
+                    {sample.s >= 0 && (
+                      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[#E5E7EC] pt-2.5">
+                        {sample.s < STATUS_REPORT_READY ? (
+                          <SampleStatusSelect
+                            compact
+                            sample={sample}
+                            busy={statusBusySid === sample.sid}
+                            onAdvance={(next) => handleAdvance(sample, next)}
+                            onReject={() => openRejectModal(sample)}
+                          />
+                        ) : (
+                          <span className="text-xs font-medium text-[#5F6678]">Report ready</span>
+                        )}
+                        <SampleReportActions
+                          variant="card"
+                          sample={sample}
+                          viewing={viewingSid === sample.sid}
+                          onView={() => handleViewReport(sample)}
+                          onUpload={() => openReportModal(sample)}
+                        />
+                      </div>
+                    )}
+                  </article>
+                ))}
               </div>
 
-              {/* Desktop Table (>= 1024px) */}
+              {/* Table (>= 1024px) */}
               <div className="hidden overflow-x-auto rounded-xl border border-[#E5E7EC] bg-white lg:block">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
@@ -743,151 +865,67 @@ export function OutlabPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EC]">
-                    {filteredSamples.map(({ order, sample }) => {
-                      const lab = getLab(order.lab);
-                      return (
-                        <tr
-                          key={sample.sid}
-                          className="transition-colors hover:bg-[#FAFAF8]"
-                        >
-                          <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                            <div className="font-bold text-[#0C1B42]">
-                              {sample.sid}
-                            </div>
+                    {filteredSamples.map(({ order, sample }) => (
+                      <tr key={sample.sid} className="transition-colors hover:bg-[#FAFAF8]">
+                        <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                          <div className="font-bold text-[#0C1B42]">{sample.sid}</div>
+                          <div className="text-xs text-[#5F6678]">{formatDate(order.on)}</div>
+                        </td>
+                        <td className="px-4 py-3.5 align-top">
+                          <div className="font-semibold text-[#0C1B42]">{order.pat.n}</div>
+                          <div className="text-xs text-[#5F6678]">
+                            {order.pat.age}, {order.pat.sex}
+                          </div>
+                          {order.pat.ph && (
                             <div className="text-xs text-[#5F6678]">
-                              {formatDate(order.on)}
+                              <PatientPhone
+                                phone={order.pat.ph}
+                                status={sample.s}
+                                sampleId={sample.sid}
+                                serverMasked={order.pat.phMasked}
+                              />
                             </div>
-                          </td>
-                          <td className="px-4 py-3.5 align-top">
-                            <div className="font-semibold text-[#0C1B42]">
-                              {order.pat.n}
-                            </div>
-                            <div className="text-xs text-[#5F6678]">
-                              {order.pat.age}, {order.pat.sex}
-                            </div>
-                            {order.pat.ph && (
-                              <div className="text-xs tabular-nums text-[#5F6678]">
-                                {order.pat.ph}
-                              </div>
-                            )}
-                            <div className="text-xs text-[#5F6678]">
-                              Ref {order.pat.ref}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5 align-top">
-                            <div className="font-medium text-[#0C1B42]">
-                              {sample.n}
-                            </div>
-                            <div className="text-xs text-[#5F6678]">
-                              {sample.sm}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5 align-top text-[#4F5870]">
-                            {lab ? `${lab.n}, ${lab.city}` : order.lab}
-                          </td>
-                          <td className="px-4 py-3.5 align-top text-center">
-                            {sample.s < 0 ? (
-                              <div>
-                                <span
-                                  className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${sampleStatusBadgeClass(
-                                    sample.s
-                                  )}`}
-                                >
-                                  Rejected
-                                </span>
-                                {sample.why && (
-                                  <div className="mt-1 text-xs text-[#5F6678]">
-                                    {sample.why}
-                                  </div>
-                                )}
-                              </div>
-                            ) : sample.s === 4 ? (
+                          )}
+                          <div className="text-xs text-[#5F6678]">Ref {order.pat.ref}</div>
+                        </td>
+                        <td className="px-4 py-3.5 align-top">
+                          <div className="font-medium text-[#0C1B42]">{sample.n}</div>
+                          <div className="text-xs text-[#5F6678]">{sample.sm}</div>
+                          <ResultSummary sample={sample} />
+                        </td>
+                        <td className="px-4 py-3.5 align-top text-[#4F5870]">{labLabel(order)}</td>
+                        <td className="px-4 py-3.5 align-top text-center">
+                          {sample.s < 0 || sample.s >= STATUS_REPORT_READY ? (
+                            <div>
                               <span
-                                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${sampleStatusBadgeClass(
-                                  sample.s
-                                )}`}
+                                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${sampleStatusBadgeClass(sample.s)}`}
                               >
-                                Report ready
+                                {sampleStatusLabel(sample.s)}
                               </span>
-                            ) : (
-                              <select
-                                value={String(sample.s)}
-                                onChange={(e) => {
-                                  if (e.target.value === "-1") {
-                                    setRejSample(sample);
-                                    setRejReason(REJECTION_REASONS[0]);
-                                  } else {
-                                    updateSampleStatus(
-                                      sample.sid,
-                                      Number(e.target.value)
-                                    );
-                                  }
-                                }}
-                                aria-label={`Status of ${sample.sid}`}
-                                className={`h-8 w-auto rounded-full border px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#BA8835] cursor-pointer ${sampleSelectToneClass(
-                                  sample.s
-                                )}`}
-                              >
-                                {SAMPLE_STATUSES.slice(0, 4).map((st, idx) => (
-                                  <option
-                                    key={st}
-                                    value={String(idx)}
-                                    className="bg-white text-[#0C1B42]"
-                                  >
-                                    {st}
-                                  </option>
-                                ))}
-                                <option
-                                  value="-1"
-                                  className="bg-white text-[#A82020]"
-                                >
-                                  Reject sample
-                                </option>
-                              </select>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
-                            {sample.s < 0 ? null : sample.s === 4 ? (
-                              <div className="inline-flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    downloadSampleReport(
-                                      sample,
-                                      order as TestOrder,
-                                      currentOutlab,
-                                      reportFiles[sample.sid]
-                                    )
-                                  }
-                                  className="min-h-[36px] rounded-lg border border-[#1E3A6D] px-3 py-1 text-xs font-semibold text-[#1E3A6D] hover:bg-[#EEF2FA] cursor-pointer"
-                                >
-                                  View
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openReportModal(sample)}
-                                  className="min-h-[36px] rounded-lg border border-[#E5E7EC] px-3 py-1 text-xs font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-                                >
-                                  Replace
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openReportModal(sample)}
-                                className={`min-h-[36px] rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
-                                  sample.s === 3
-                                    ? "bg-[#1E3A6D] text-white hover:bg-[#162C54]"
-                                    : "border border-[#1E3A6D] text-[#1E3A6D] hover:bg-[#EEF2FA]"
-                                }`}
-                              >
-                                Upload report
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                              {sample.s < 0 && sample.why && (
+                                <div className="mt-1 text-xs text-[#5F6678]">{sample.why}</div>
+                              )}
+                            </div>
+                          ) : (
+                            <SampleStatusSelect
+                              sample={sample}
+                              busy={statusBusySid === sample.sid}
+                              onAdvance={(next) => handleAdvance(sample, next)}
+                              onReject={() => openRejectModal(sample)}
+                            />
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                          <SampleReportActions
+                            variant="table"
+                            sample={sample}
+                            viewing={viewingSid === sample.sid}
+                            onView={() => handleViewReport(sample)}
+                            onUpload={() => openReportModal(sample)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -896,26 +934,21 @@ export function OutlabPortal() {
         </div>
       )}
 
-      {/* MY TESTS / SERVICES (NO KPI STATS ROW — MATCHES HTML WIREFRAME) */}
+      {/* MY TESTS / SERVICES */}
       {activeTab === "my-tests" && (
         <div className="space-y-3.5 sm:space-y-4">
-          {/* Header */}
           <div className="flex items-start justify-between gap-2.5 sm:items-end">
             <div className="min-w-0">
               <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#0C1B42] sm:text-[30px]">
                 My tests/services
               </h1>
-              <div
-                className="mt-2 rounded-full bg-[#BA8835]"
-                style={{ width: 46, height: 3 }}
-                aria-hidden="true"
-              />
+              <div className="mt-2 rounded-full bg-[#BA8835]" style={{ width: 46, height: 3 }} aria-hidden="true" />
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
-                onClick={handleDownloadTemplate}
+                onClick={() => downloadCsvTemplate("outlab-tests")}
                 title="CSV template"
                 aria-label="Download CSV template"
                 className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EC] bg-white text-sm font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer sm:h-auto sm:min-h-[42px] sm:w-auto sm:px-3.5 sm:py-2"
@@ -925,7 +958,7 @@ export function OutlabPortal() {
               </button>
               <button
                 type="button"
-                onClick={() => setCsvOpen(true)}
+                onClick={openCsvModal}
                 title="Import CSV"
                 aria-label="Import CSV"
                 className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-lg border border-[#E5E7EC] bg-white text-sm font-semibold text-[#0C1B42] hover:bg-[#F1F2F6] cursor-pointer sm:h-auto sm:min-h-[42px] sm:w-auto sm:px-3.5 sm:py-2"
@@ -945,7 +978,6 @@ export function OutlabPortal() {
             </div>
           </div>
 
-          {/* Search + single-row scrollable chips */}
           <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
             <div className="relative w-full md:max-w-[360px]">
               <Search
@@ -956,6 +988,7 @@ export function OutlabPortal() {
                 type="search"
                 value={mtQ}
                 onChange={(e) => setMtQ(e.target.value)}
+                maxLength={100}
                 placeholder="Search test or department"
                 aria-label="Search tests"
                 className="min-h-[44px] w-full rounded-lg border border-[#7F8BA3] bg-white pl-9 pr-3 py-2 text-sm text-[#0C1B42] placeholder:text-[#6B7287] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
@@ -978,13 +1011,7 @@ export function OutlabPortal() {
                     }`}
                   >
                     <span>{chip.label}</span>
-                    <span
-                      className={`tabular-nums ${
-                        active ? "text-white/85" : "text-[#5F6678]"
-                      }`}
-                    >
-                      {chip.count}
-                    </span>
+                    <span className={`tabular-nums ${active ? "text-white/85" : "text-[#5F6678]"}`}>{chip.count}</span>
                   </button>
                 );
               })}
@@ -1005,9 +1032,7 @@ export function OutlabPortal() {
 
           {filteredTests.length === 0 ? (
             <div className="rounded-xl border border-[#E5E7EC] bg-white px-5 py-10 text-center">
-              <p className="text-sm font-medium text-[#4F5870]">
-                No tests match your filters.
-              </p>
+              <p className="text-sm font-medium text-[#4F5870]">No tests match your filters.</p>
               {hasTestFilters && (
                 <button
                   type="button"
@@ -1023,7 +1048,7 @@ export function OutlabPortal() {
             </div>
           ) : (
             <>
-              {/* Mobile / Foldable / Tablet Cards (< 1024px) */}
+              {/* Cards (< 1024px) */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
                 {filteredTests.map((t) => (
                   <article
@@ -1033,33 +1058,14 @@ export function OutlabPortal() {
                     <div className="flex items-start justify-between gap-2.5 border-b border-[#E5E7EC] pb-2.5">
                       <div className="flex min-w-0 items-start gap-2.5">
                         <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EEF2FA] text-[#1E3A6D]">
-                          <FlaskConical
-                            className="h-4 w-4"
-                            aria-hidden="true"
-                          />
+                          <FlaskConical className="h-4 w-4" aria-hidden="true" />
                         </span>
                         <div className="min-w-0">
-                          <h2 className="text-[14px] font-bold text-[#0C1B42] break-words">
-                            {t.n}
-                          </h2>
-                          <p className="text-xs text-[#5F6678] break-words">
-                            {t.d}
-                          </p>
+                          <h2 className="text-[14px] font-bold text-[#0C1B42] break-words">{t.n}</h2>
+                          <p className="text-xs text-[#5F6678] break-words">{t.d}</p>
                         </div>
                       </div>
-                      {t.p == null ? (
-                        <span className="shrink-0 rounded-full border border-[#F0D99B] bg-[#FFF8E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A00]">
-                          Waiting
-                        </span>
-                      ) : t.on ? (
-                        <span className="shrink-0 rounded-full border border-[#C6E8D2] bg-[#E7F5EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#17693A]">
-                          Live
-                        </span>
-                      ) : (
-                        <span className="shrink-0 rounded-full border border-[#F5CACA] bg-[#FCECEC] px-2.5 py-0.5 text-[11px] font-semibold text-[#A82020]">
-                          Hidden
-                        </span>
-                      )}
+                      <TestStatusBadge test={t} className="shrink-0 text-right" />
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
@@ -1076,49 +1082,19 @@ export function OutlabPortal() {
 
                     <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#E5E7EC] pt-2.5">
                       <div>
-                        <div className="text-[11px] font-medium text-[#5F6678]">
-                          Your rate
-                        </div>
-                        <div className="text-[17px] font-bold tabular-nums text-[#0C1B42]">
-                          {inr(t.c)}
-                        </div>
+                        <div className="text-[11px] font-medium text-[#5F6678]">Your rate</div>
+                        <div className="text-[17px] font-bold tabular-nums text-[#0C1B42]">{inr(t.c)}</div>
                       </div>
-
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openTestForm(t)}
-                          aria-label={`Edit ${t.n}`}
-                          title="Edit"
-                          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        {t.p != null && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleTest(t)}
-                            aria-label={`${t.on ? "Hide" : "Show"} ${t.n}`}
-                            title={t.on ? "Hide" : "Show"}
-                            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
-                          >
-                            {t.on ? (
-                              <CircleMinus
-                                className="h-4 w-4"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Eye className="h-4 w-4" aria-hidden="true" />
-                            )}
-                          </button>
-                        )}
+                        {renderEditButton(t)}
+                        {renderToggleButton(t)}
                       </div>
                     </div>
                   </article>
                 ))}
               </div>
 
-              {/* Desktop Table (>= 1024px) */}
+              {/* Table (>= 1024px) */}
               <div className="hidden overflow-x-auto rounded-xl border border-[#E5E7EC] bg-white lg:block">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
@@ -1135,13 +1111,8 @@ export function OutlabPortal() {
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EC]">
                     {filteredTests.map((t) => (
-                      <tr
-                        key={t.id}
-                        className="transition-colors hover:bg-[#FAFAF8]"
-                      >
-                        <td className="px-4 py-3.5 font-semibold text-[#0C1B42]">
-                          {t.n}
-                        </td>
+                      <tr key={t.id} className="transition-colors hover:bg-[#FAFAF8]">
+                        <td className="px-4 py-3.5 font-semibold text-[#0C1B42]">{t.n}</td>
                         <td className="px-4 py-3.5 text-[#4F5870]">{t.d}</td>
                         <td className="px-4 py-3.5 text-[#4F5870]">{t.sm}</td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap text-[#4F5870]">
@@ -1150,53 +1121,14 @@ export function OutlabPortal() {
                         <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#0C1B42] whitespace-nowrap">
                           {inr(t.c)}
                         </td>
-                        <td className="px-4 py-3.5 text-right tabular-nums text-[#4F5870]">
-                          {t.g}%
-                        </td>
-                        <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                          {t.p == null ? (
-                            <span className="inline-block rounded-full border border-[#F0D99B] bg-[#FFF8E8] px-2.5 py-0.5 text-xs font-semibold text-[#8A5A00]">
-                              Waiting for AVMLabs
-                            </span>
-                          ) : t.on ? (
-                            <span className="inline-block rounded-full border border-[#C6E8D2] bg-[#E7F5EC] px-2.5 py-0.5 text-xs font-semibold text-[#17693A]">
-                              Live
-                            </span>
-                          ) : (
-                            <span className="inline-block rounded-full border border-[#F5CACA] bg-[#FCECEC] px-2.5 py-0.5 text-xs font-semibold text-[#A82020]">
-                              Hidden
-                            </span>
-                          )}
+                        <td className="px-4 py-3.5 text-right tabular-nums text-[#4F5870]">{t.g}%</td>
+                        <td className="px-4 py-3.5 text-center">
+                          <TestStatusBadge test={t} />
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openTestForm(t)}
-                              aria-label={`Edit ${t.n}`}
-                              title="Edit"
-                              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                            {t.p != null && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleTest(t)}
-                                aria-label={`${t.on ? "Hide" : "Show"} ${t.n}`}
-                                title={t.on ? "Hide" : "Show"}
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#4F5870] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
-                              >
-                                {t.on ? (
-                                  <CircleMinus
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <Eye className="h-4 w-4" aria-hidden="true" />
-                                )}
-                              </button>
-                            )}
+                            {renderEditButton(t)}
+                            {renderToggleButton(t)}
                           </div>
                         </td>
                       </tr>
@@ -1209,18 +1141,13 @@ export function OutlabPortal() {
         </div>
       )}
 
-      {/* REJECT SAMPLE MODAL */}
-      <Modal
-        open={!!rejSample}
-        onClose={() => setRejSample(null)}
-        title={rejSample ? `Reject sample ${rejSample.sid}` : ""}
-      >
+      {/* REJECT SAMPLE MODAL (FO-05, FO-10) */}
+      <Modal open={!!rejSample} onClose={closeRejectModal} title={rejSample ? `Reject sample ${rejSample.sid}` : ""}>
         {rejSample && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              updateSampleStatus(rejSample.sid, -1, rejReason);
-              setRejSample(null);
+              void submitReject();
             }}
             className="grid gap-3"
           >
@@ -1228,28 +1155,48 @@ export function OutlabPortal() {
               Reason
               <select
                 value={rejReason}
-                onChange={(e) => setRejReason(e.target.value)}
-                className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+                disabled={rejBusy}
+                onChange={(e) => {
+                  setRejReason(e.target.value);
+                  setRejErr("");
+                }}
+                className={inputClass}
               >
                 {REJECTION_REASONS.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
+                <option value={REJECT_OTHER}>Other</option>
               </select>
             </label>
+            {rejReason === REJECT_OTHER && (
+              <label className="grid gap-1 text-sm font-semibold text-[#0C1B42]">
+                Describe the reason
+                <textarea
+                  required
+                  rows={3}
+                  value={rejOther}
+                  disabled={rejBusy}
+                  maxLength={REJECTION_OTHER_MAX}
+                  onChange={(e) => setRejOther(e.target.value)}
+                  className="rounded-lg border border-[#7F8BA3] bg-white p-3 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+                />
+                <span className="text-right text-xs font-normal text-[#5F6678]">
+                  {rejOther.length}/{REJECTION_OTHER_MAX}
+                </span>
+              </label>
+            )}
+            <p className="text-xs text-[#5F6678]">
+              The sample is removed from the lab&apos;s invoice. If the lab has already paid, AVMLabs issues a credit note.
+            </p>
+            <InlineError message={rejErr} />
             <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="submit"
-                className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-              >
-                Confirm reject
+              <button type="submit" disabled={rejBusy} className={primaryBtn}>
+                {rejBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {rejBusy ? "Rejecting…" : "Confirm reject"}
               </button>
-              <button
-                type="button"
-                onClick={() => setRejSample(null)}
-                className="min-h-[44px] rounded-lg border border-[#E5E7EC] px-4 py-2 text-sm font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-              >
+              <button type="button" disabled={rejBusy} onClick={closeRejectModal} className={secondaryBtn}>
                 Cancel
               </button>
             </div>
@@ -1257,30 +1204,13 @@ export function OutlabPortal() {
         )}
       </Modal>
 
-      {/* UPLOAD REPORT MODAL */}
-      <Modal
-        open={!!repModal}
-        onClose={() => setRepModal(null)}
-        title={repModal ? `Report for ${repModal.sid}` : ""}
-      >
+      {/* UPLOAD REPORT MODAL (FO-03) */}
+      <Modal open={!!repModal} onClose={closeReportModal} title={repModal ? `Report for ${repModal.sid}` : ""}>
         {repModal && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!repFile && !repSummary.trim()) {
-                setRepErr("Add a result summary or a report file.");
-                return;
-              }
-              if (repFile && !/\.(pdf|jpe?g|png)$/i.test(repFile.name)) {
-                setRepErr("Use a PDF, JPG or PNG file.");
-                return;
-              }
-              if (repFile && repFile.size > 10_000_000) {
-                setRepErr("The file is over 10 MB.");
-                return;
-              }
-              uploadSampleReport(repModal.sid, repSummary, repFile);
-              setRepModal(null);
+              void submitReport();
             }}
             className="grid gap-3"
           >
@@ -1289,36 +1219,36 @@ export function OutlabPortal() {
               <textarea
                 rows={3}
                 value={repSummary}
+                disabled={repBusy}
+                maxLength={MAX_SUMMARY}
                 onChange={(e) => setRepSummary(e.target.value)}
                 className="rounded-lg border border-[#7F8BA3] bg-white p-3 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
               />
+              <span className="text-right text-xs font-normal text-[#5F6678]">
+                {repSummary.length}/{MAX_SUMMARY}
+              </span>
             </label>
             <label className="grid gap-1 text-sm font-semibold text-[#0C1B42]">
-              Report file (PDF, JPG or PNG, max 10 MB)
+              {repModal.hasReport ? "New report file (replaces the current one)" : "Report file"} (PDF, JPG or PNG, max 10 MB)
               <input
                 type="file"
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={(e) => setRepFile(e.target.files?.[0])}
+                disabled={repBusy}
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  setRepFile(f);
+                  setRepErr(f ? validateReportFile(f) || "" : "");
+                }}
                 className="rounded-lg border border-[#7F8BA3] bg-white p-2 font-normal text-[#0C1B42]"
               />
             </label>
-            {repErr && (
-              <p className="rounded-lg border border-[#F5CACA] bg-[#FCECEC] px-3 py-2 text-sm font-semibold text-[#A82020]">
-                {repErr}
-              </p>
-            )}
+            <InlineError message={repErr} />
             <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="submit"
-                className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-              >
-                Save report
+              <button type="submit" disabled={repBusy} className={primaryBtn}>
+                {repBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {repBusy ? "Uploading…" : "Save report"}
               </button>
-              <button
-                type="button"
-                onClick={() => setRepModal(null)}
-                className="min-h-[44px] rounded-lg border border-[#E5E7EC] px-4 py-2 text-sm font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-              >
+              <button type="button" disabled={repBusy} onClick={closeReportModal} className={secondaryBtn}>
                 Cancel
               </button>
             </div>
@@ -1326,27 +1256,16 @@ export function OutlabPortal() {
         )}
       </Modal>
 
-      {/* ADD / EDIT OUTLAB TEST MODAL */}
+      {/* ADD / EDIT OUTLAB TEST MODAL (FO-07) */}
       <Modal
         open={testModal.open}
-        onClose={() => setTestModal({ open: false })}
+        onClose={closeTestModal}
         title={testModal.item ? "Edit test/service" : "Add test/service"}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            saveTest(testModal.item?.id || null, {
-              ol: currentOutlab.id,
-              n: testForm.n,
-              d: testForm.d,
-              sm: testForm.sm,
-              sac: testModal.item?.sac,
-              g: testModal.item?.g,
-              days: Number(testForm.days),
-              c: Number(testForm.c),
-              p: testModal.item ? testModal.item.p : null,
-            });
-            setTestModal({ open: false });
+            void submitTest();
           }}
           className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
@@ -1354,18 +1273,22 @@ export function OutlabPortal() {
             Test/service name
             <input
               required
+              maxLength={MAX_TEST_NAME}
+              disabled={testBusy}
               value={testForm.n}
               onChange={(e) => setTestForm({ ...testForm, n: e.target.value })}
-              className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+              className={inputClass}
             />
           </label>
           <label className="grid gap-1 text-sm font-semibold text-[#0C1B42]">
             Department
             <input
               required
+              maxLength={MAX_DEPARTMENT}
+              disabled={testBusy}
               value={testForm.d}
               onChange={(e) => setTestForm({ ...testForm, d: e.target.value })}
-              className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+              className={inputClass}
             />
           </label>
           <label className="grid gap-1 text-sm font-semibold text-[#0C1B42]">
@@ -1373,21 +1296,24 @@ export function OutlabPortal() {
             <input
               required
               type="number"
-              min="1"
+              min={MIN_TAT_DAYS}
+              max={MAX_TAT_DAYS}
+              step="1"
+              disabled={testBusy}
               value={testForm.days}
-              onChange={(e) =>
-                setTestForm({ ...testForm, days: e.target.value })
-              }
-              className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+              onChange={(e) => setTestForm({ ...testForm, days: e.target.value })}
+              className={inputClass}
             />
           </label>
           <label className="grid gap-1 text-sm font-semibold text-[#0C1B42] sm:col-span-2">
             Sample and storage
             <input
               required
+              maxLength={MAX_SAMPLE_STORAGE}
+              disabled={testBusy}
               value={testForm.sm}
               onChange={(e) => setTestForm({ ...testForm, sm: e.target.value })}
-              className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+              className={inputClass}
             />
           </label>
           <label className="grid gap-1 text-sm font-semibold text-[#0C1B42] sm:col-span-2">
@@ -1395,47 +1321,42 @@ export function OutlabPortal() {
             <input
               required
               type="number"
-              min="0"
+              min={MIN_RATE}
+              max={MAX_RATE}
               step="0.01"
+              disabled={testBusy}
               value={testForm.c}
               onChange={(e) => setTestForm({ ...testForm, c: e.target.value })}
-              className="min-h-[44px] rounded-lg border border-[#7F8BA3] bg-white px-3 py-2 font-normal text-[#0C1B42] focus:outline-none focus:ring-2 focus:ring-[#BA8835]"
+              className={inputClass}
             />
           </label>
+          {testModal.item?.approvedByAdmin && (
+            <p className="text-xs text-[#5F6678] sm:col-span-2">
+              Changing the name, department, sample or rate sends the test to AVMLabs for review. Labs cannot order it
+              until the change is approved.
+            </p>
+          )}
+          <div className="sm:col-span-2">
+            <InlineError message={testErr} />
+          </div>
           <div className="mt-2 flex flex-wrap gap-2 sm:col-span-2">
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-            >
-              Save
+            <button type="submit" disabled={testBusy} className={primaryBtn}>
+              {testBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {testBusy ? "Saving…" : "Save"}
             </button>
-            <button
-              type="button"
-              onClick={() => setTestModal({ open: false })}
-              className="min-h-[44px] rounded-lg border border-[#E5E7EC] px-4 py-2 text-sm font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-            >
+            <button type="button" disabled={testBusy} onClick={closeTestModal} className={secondaryBtn}>
               Cancel
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* CSV IMPORT MODAL */}
-      <Modal
-        open={csvOpen}
-        onClose={() => setCsvOpen(false)}
-        title={`Import tests CSV (${currentOutlab.n})`}
-      >
+      {/* CSV IMPORT MODAL (FO-08) */}
+      <Modal open={csvOpen} onClose={closeCsvModal} title={`Import tests CSV (${currentOutlab.n})`}>
         <form
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
-            const input = e.currentTarget.elements.namedItem(
-              "csvFile"
-            ) as HTMLInputElement;
-            const file = input?.files?.[0];
-            if (!file) return;
-            const res = await importTestsCsv(currentOutlab.id, file, false);
-            if (res.ok) setCsvOpen(false);
+            void submitCsv();
           }}
           className="grid gap-3"
         >
@@ -1445,23 +1366,56 @@ export function OutlabPortal() {
               required
               name="csvFile"
               type="file"
-              accept=".csv"
+              accept=".csv,text/csv"
+              disabled={csvBusy}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                setCsvFile(f);
+                setCsvResult(null);
+                setCsvErr(f ? validateCsvFile(f) || "" : "");
+              }}
               className="rounded-lg border border-[#7F8BA3] bg-white p-2 font-normal text-[#0C1B42]"
             />
           </label>
+          <InlineError message={csvErr} />
+          {csvResult && (
+            <div className="grid gap-2 rounded-lg border border-[#E5E7EC] bg-[#FAFAF8] p-3 text-sm text-[#0C1B42]">
+              <div className="flex flex-wrap gap-3 font-semibold">
+                <span className="text-[#17693A]">Imported: {csvResult.imported}</span>
+                <span className={csvResult.skipped ? "text-[#8A5A00]" : "text-[#4F5870]"}>
+                  Skipped: {csvResult.skipped}
+                </span>
+              </div>
+              {csvResult.message && <p className="text-xs text-[#4F5870]">{csvResult.message}</p>}
+              {csvResult.errors.length > 0 && (
+                <div className="max-h-48 overflow-y-auto rounded-md border border-[#F5CACA] bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#FCECEC] text-[#A82020]">
+                        <th className="px-2 py-1.5">Row</th>
+                        <th className="px-2 py-1.5">Problem</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F5CACA]">
+                      {csvResult.errors.map((er, i) => (
+                        <tr key={`${er.row}-${i}`}>
+                          <td className="px-2 py-1 tabular-nums">{er.row}</td>
+                          <td className="px-2 py-1 break-words">{er.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] cursor-pointer"
-            >
-              Import
+            <button type="submit" disabled={csvBusy} className={primaryBtn}>
+              {csvBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {csvBusy ? "Importing…" : "Import"}
             </button>
-            <button
-              type="button"
-              onClick={() => setCsvOpen(false)}
-              className="min-h-[44px] rounded-lg border border-[#E5E7EC] px-4 py-2 text-sm font-semibold text-[#4F5870] hover:bg-[#F1F2F6] cursor-pointer"
-            >
-              Cancel
+            <button type="button" disabled={csvBusy} onClick={closeCsvModal} className={secondaryBtn}>
+              {csvResult ? "Done" : "Cancel"}
             </button>
           </div>
         </form>

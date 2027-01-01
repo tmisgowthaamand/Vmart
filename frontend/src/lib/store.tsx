@@ -44,23 +44,25 @@
  *   recordOutlabSettlement(outlabId, input), listOutlabSettlements(outlabId),
  *   saveTest(id, Partial<LabTest>, { confirmBelowCost }?), setLabPrice(id, price, confirmBelowCost?),
  *   approveTest(id, labPrice?, confirmBelowCost?), toggleTest(id), importTestsCsv(outlabId, file, isAdmin),
- *   advanceMaterialOrder(orderId), recordPayment(kind, orderId, RecordPaymentInput),
+ *   advanceMaterialOrder(orderId), cancelMaterialOrderAdmin(orderId, reason),
+ *   recordPayment(kind, orderId, RecordPaymentInput),
  *   getSettings(), saveSettings(AppSettings), uploadLogo(file), deleteLogo(), listAuditLogs(filters)
- *   recordMaterialPayment(orderId, method)  @deprecated wrapper of recordPayment
  *
  * Lab
- *   updateCart, removeFromCart, reorderMaterials, placeMaterialOrder(po, mode),
+ *   updateCart, removeFromCart, reorderMaterials(orderId) (server reorder -> cart), placeMaterialOrder(po, mode),
  *   placeTestOrder(testIds, patient, mode), cancelOrder(orderId), payOrders(orderIds, method?),
+ *   listPayableOrders(),
  *   devSimulateCapture(paymentId, amountPaise?), listPayments(),
  *   loadNotifications(), markNotificationRead(id), markAllNotificationsRead()
  *
  * Outlab
  *   updateSampleStatus(sampleId, status, reason?), uploadSampleReport(sampleId, summary, file?),
- *   exportSamplesCsv(filters?), saveTest / toggleTest / importTestsCsv (my tests)
+ *   exportSamplesCsv(filters?), revealPatientPhone(sampleId), saveTest / toggleTest / importTestsCsv (my tests)
  * ========================================================================== */
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  AdminCancelOrderResponse,
   AdminOverview,
   AppSettings,
   AuditLogEntry,
@@ -96,12 +98,15 @@ import {
   OutlabSettlementInput,
   Paged,
   PasswordInvite,
+  PatientPhoneDto,
+  PayableOrderDto,
   PaymentDto,
   PaymentInitiateResponse,
   PaymentMode,
   PublicSettings,
   RecordPaymentInput,
   RecordPaymentResponse,
+  ReorderResultDto,
   SampleReportResult,
   SampleStatusResult,
   StoreResult,
@@ -140,9 +145,10 @@ import {
   apiVerifyOtp,
   clearSession,
   errorMessage,
+  getAccessToken,
   getLastActiveAt,
-  getRefreshToken,
   getStoredActiveTab,
+  hasStoredSession,
   mapApiRole,
   setStoredActiveTab,
   setStoredSessionMeta,
@@ -217,8 +223,6 @@ interface VMartContextValue {
   orders: Order[];
   /** materialId -> authed object URLs of its server photos (loaded in the background). */
   pics: Record<string, string[]>;
-  /** @deprecated Always empty. Reports are downloaded from the server (downloadReport). */
-  reportFiles: Record<string, File>;
   cart: Record<string, number>;
   overview: AdminOverview | null;
   notifications: NotificationItem[];
@@ -287,9 +291,9 @@ interface VMartContextValue {
   toggleTest: (id: string) => Promise<StoreResult<{ id: string; isActive: boolean }>>;
   importTestsCsv: (outlabId: string, file: File, isAdmin: boolean) => Promise<StoreResult<ImportResult>>;
   advanceMaterialOrder: (orderId: string) => Promise<StoreResult<{ id: string; status: number; statusLabel: string }>>;
+  /** Reason required, ≤ 300, no leading = + - @. Not for Dispatched/Delivered/cancelled orders (409). */
+  cancelMaterialOrderAdmin: (orderId: string, reason: string) => Promise<StoreResult<AdminCancelOrderResponse>>;
   recordPayment: (kind: PaymentKind, orderId: string, input: RecordPaymentInput) => Promise<StoreResult<RecordPaymentResponse>>;
-  /** @deprecated Use recordPayment. Records the full amountDue today with reference = method. */
-  recordMaterialPayment: (orderId: string, method: string) => Promise<StoreResult<RecordPaymentResponse>>;
   getSettings: () => Promise<StoreResult<AppSettings>>;
   saveSettings: (settings: AppSettings) => Promise<StoreResult<AppSettings>>;
   uploadLogo: (file: File) => Promise<StoreResult<{ logoUrl: string }>>;
@@ -299,7 +303,8 @@ interface VMartContextValue {
   // Lab
   updateCart: (matId: string, delta: number) => void;
   removeFromCart: (matId: string) => void;
-  reorderMaterials: (orderId: string) => void;
+  /** POST /lab/orders/materials/{id}/reorder, then fills the cart (toast lists capped/unavailable items). */
+  reorderMaterials: (orderId: string) => Promise<StoreResult<ReorderResultDto>>;
   placeMaterialOrder: (
     po: string,
     mode: PaymentMode
@@ -311,6 +316,7 @@ interface VMartContextValue {
   ) => Promise<StoreResult<{ id: string; order: TestOrder; warning?: string }>>;
   cancelOrder: (orderId: string) => Promise<StoreResult>;
   payOrders: (orderIds: string[], method?: string) => Promise<StoreResult<PaymentInitiateResponse>>;
+  listPayableOrders: () => Promise<StoreResult<PayableOrderDto[]>>;
   devSimulateCapture: (paymentId: string, amountPaise?: number) => Promise<StoreResult>;
   listPayments: () => Promise<StoreResult<PaymentDto[]>>;
   loadNotifications: () => Promise<StoreResult<NotificationItem[]>>;
@@ -321,6 +327,8 @@ interface VMartContextValue {
   updateSampleStatus: (sampleId: string, status: number, rejectionReason?: string) => Promise<StoreResult<SampleStatusResult>>;
   uploadSampleReport: (sampleId: string, summary: string, file?: File) => Promise<StoreResult<SampleReportResult>>;
   exportSamplesCsv: (filters?: OutlabSampleFilters) => Promise<StoreResult>;
+  /** FO-09: full number of a masked patient phone (429 after 5/min). Do not persist it. */
+  revealPatientPhone: (sampleId: string) => Promise<StoreResult<string>>;
 }
 
 const VMartContext = createContext<VMartContextValue | null>(null);
@@ -335,7 +343,6 @@ const DEFAULT_SETTINGS: PublicSettings = {
   serviceGstRates: SERVICE_GST_RATES,
 };
 
-const EMPTY_REPORT_FILES: Record<string, File> = {};
 const IDLE_MS = 15 * 60 * 1000;
 const NOTIFICATION_POLL_MS = 60 * 1000;
 const PHOTO_CONCURRENCY = 4;
@@ -403,6 +410,17 @@ function toImportResult(raw: {
     message: raw?.message || "",
     errors: raw?.errors || [],
   };
+}
+
+export const CANCEL_REASON_MAX = 300;
+
+/** Admin cancel reason: required, ≤ 300 characters, no leading = + - @ (CSV/formula safety). Returns an error or null. */
+export function validateCancelReason(reason: string): string | null {
+  const text = (reason || "").trim();
+  if (!text) return "Enter the reason for cancelling.";
+  if (text.length > CANCEL_REASON_MAX) return `The reason must be ${CANCEL_REASON_MAX} characters or fewer.`;
+  if (/^[=+\-@]/.test(text)) return "The reason must not start with =, +, - or @.";
+  return null;
 }
 
 function toInvite(raw: { userId: string; userCode: string; token: string; expiresAtUtc: string }): PasswordInvite {
@@ -747,18 +765,20 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [showToast, wipeState]);
 
-  // Restore on reload: the access token lives in memory only, so use the refresh token once.
+  // Restore on reload: the access token lives in memory only. When this tab had a
+  // session (meta in sessionStorage) refresh once from the HttpOnly cookie.
   useEffect(() => {
     if (didRestoreRef.current) return;
     didRestoreRef.current = true;
     const restore = async () => {
       await Promise.resolve();
       const lastActive = getLastActiveAt();
-      if (!getRefreshToken()) {
+      if (!hasStoredSession() || getAccessToken()) {
         setAuthReady(true);
         return;
       }
       if (lastActive > 0 && Date.now() - lastActive > IDLE_MS) {
+        void apiLogout(); // revokes the cookie session server-side
         clearSession();
         setAuthReady(true);
         return;
@@ -874,7 +894,13 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   /** Runs an API call; on success optional resync + toast; on failure toast + failure result. */
   const run = async <T,>(
     fn: () => Promise<T>,
-    opts: { success?: string | ((d: T) => string | null) | null; resync?: boolean; fallback?: string } = {}
+    opts: {
+      success?: string | ((d: T) => string | null) | null;
+      resync?: boolean;
+      fallback?: string;
+      /** Re-sync the lists after a 409 conflict (default true; the data on screen is stale). */
+      resyncOnConflict?: boolean;
+    } = {}
   ): Promise<StoreResult<T>> => {
     try {
       const data = await fn();
@@ -885,6 +911,9 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       const r = fail<T>(e, opts.fallback);
       if (!r.confirmation) showToast(r.error || "Request failed.");
+      if (r.status === 409 && !r.confirmation && opts.resyncOnConflict !== false && opts.resync !== false) {
+        void resync();
+      }
       return r;
     }
   };
@@ -979,7 +1008,8 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         const created = await apiRequest<MaterialDto>("/admin/materials", { method: "POST", body: JSON.stringify(payload) });
         return { id: created?.id || "" };
       },
-      { success: id ? "Material saved" : "Material added" }
+      // The form reloads itself on 409 (BC-15) and keeps the modal open.
+      { success: id ? "Material saved" : "Material added", resyncOnConflict: false }
     );
   };
 
@@ -1329,6 +1359,26 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       { success: (r) => `${orderId}: ${r.statusLabel}` }
     );
 
+  /** BC-18: Admin soft cancel (stock restored; credit note when it was paid). */
+  const cancelMaterialOrderAdmin = (orderId: string, reason: string) => {
+    const text = (reason || "").trim();
+    const err = validateCancelReason(text);
+    if (err) return Promise.resolve(invalid<AdminCancelOrderResponse>(err));
+    return run(
+      () =>
+        apiRequest<AdminCancelOrderResponse>(`/admin/orders/materials/${encodeURIComponent(orderId)}/cancel`, {
+          method: "POST",
+          body: JSON.stringify({ reason: text }),
+        }),
+      {
+        success: (r) =>
+          r.creditNoteNumber
+            ? `${orderId} cancelled. Stock restored. Credit note ${r.creditNoteNumber} issued.`
+            : `${orderId} cancelled. Stock restored.`,
+      }
+    );
+  };
+
   const recordPayment = (kind: PaymentKind, orderId: string, input: RecordPaymentInput) => {
     if (!input.method.trim()) return Promise.resolve(invalid<RecordPaymentResponse>("Choose the payment method."));
     if (!input.reference.trim()) return Promise.resolve(invalid<RecordPaymentResponse>("Enter the payment reference (UTR, cheque no.)."));
@@ -1346,17 +1396,6 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         }),
       { success: `Payment recorded for ${orderId}` }
     );
-  };
-
-  const recordMaterialPayment = (orderId: string, method: string) => {
-    const order = orders.find((o) => o.id === orderId);
-    const m = method || "Bank transfer";
-    return recordPayment(order?.k === "t" ? "tests" : "materials", orderId, {
-      method: m,
-      amount: order?.amountDue ?? 0,
-      reference: m,
-      paidOnUtc: new Date().toISOString(),
-    });
   };
 
   const getSettings = async (): Promise<StoreResult<AppSettings>> => {
@@ -1452,22 +1491,53 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const reorderMaterials = (orderId: string) => {
-    const order = orders.find((o) => o.id === orderId && o.k === "m") as MaterialOrder | undefined;
-    if (!order) return;
-    let missed = 0;
-    const nextCart = { ...cart };
-    for (const item of order.it) {
-      const mat = mats.find((m) => m.id === item.id);
-      if (mat && mat.on && mat.st > 0) {
-        nextCart[item.id] = Math.min(mat.st, (nextCart[item.id] || 0) + item.q);
-      } else {
-        missed++;
+  /**
+   * BC-18: "Order again". The server returns the previous items with quantity =
+   * min(previous, current stock) at current prices; nothing is created. The cart
+   * gets those quantities; the order is placed with placeMaterialOrder as usual.
+   */
+  const reorderMaterials = (orderId: string) =>
+    run(
+      async () => {
+        const res = await apiRequest<ReorderResultDto>(
+          `/lab/orders/materials/${encodeURIComponent(orderId)}/reorder`,
+          { method: "POST" }
+        );
+        const items = (res?.items || []).filter((i) => i.materialId && Math.floor(Number(i.quantity)) > 0);
+        if (items.length) {
+          setCart((prev) => {
+            const next = { ...prev };
+            for (const i of items) next[i.materialId] = Math.floor(Number(i.quantity));
+            return next;
+          });
+          setActiveTab("cart");
+        }
+        return { sourceOrderId: res?.sourceOrderId || orderId, items: res?.items || [], unavailable: res?.unavailable || [] };
+      },
+      {
+        success: (r) => {
+          const added = r.items.filter((i) => i.quantity > 0).length;
+          const capped = r.items.filter((i) => i.capped && i.quantity > 0);
+          const parts: string[] = [];
+          parts.push(added ? `${added} item(s) from ${r.sourceOrderId} added to the cart.` : "None of the items can be ordered right now.");
+          if (capped.length) {
+            parts.push(
+              `Reduced to the stock available: ${capped.map((i) => `${i.name} (${i.quantity} of ${i.previousQuantity})`).join(", ")}.`
+            );
+          }
+          if (r.unavailable.length) parts.push(`${r.unavailable.length} item(s) are no longer available.`);
+          return parts.join(" ");
+        },
       }
+    );
+
+  /** Lab orders that can be paid online now (unpaid, window open, no payment in progress). */
+  const listPayableOrders = async (): Promise<StoreResult<PayableOrderDto[]>> => {
+    try {
+      return { ok: true, data: (await apiRequest<PayableOrderDto[]>("/lab/payable-orders")) || [] };
+    } catch (e) {
+      return fail(e);
     }
-    setCart(nextCart);
-    setActiveTab("cart");
-    if (missed) showToast(`${missed} item(s) are no longer available`);
   };
 
   /** Client-side credit pre-check (server re-checks under a row lock). */
@@ -1712,6 +1782,25 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
       { resync: false }
     );
 
+  /** FO-09: full patient phone for one released sample (audited, 5 per minute). Keep it in component memory only. */
+  const revealPatientPhone = async (sampleId: string): Promise<StoreResult<string>> => {
+    try {
+      const res = await apiRequest<PatientPhoneDto>(`/outlab/samples/${encodeURIComponent(sampleId)}/patient-phone`, {
+        cache: "no-store",
+      });
+      return { ok: true, data: res?.patientPhone || "" };
+    } catch (e) {
+      const r = fail<string>(e);
+      if (r.status === 429) {
+        r.error = "You can show up to 5 phone numbers a minute. Please wait a minute and try again.";
+      } else if (r.status === 404) {
+        r.error = "The phone number is not available for this sample.";
+      }
+      showToast(r.error || "The phone number could not be shown.");
+      return r;
+    }
+  };
+
   return (
     <VMartContext.Provider
       value={{
@@ -1731,7 +1820,6 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         tests,
         orders,
         pics,
-        reportFiles: EMPTY_REPORT_FILES,
         cart,
         overview,
         notifications,
@@ -1784,8 +1872,8 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         toggleTest,
         importTestsCsv,
         advanceMaterialOrder,
+        cancelMaterialOrderAdmin,
         recordPayment,
-        recordMaterialPayment,
         getSettings,
         saveSettings,
         uploadLogo,
@@ -1798,6 +1886,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         placeTestOrder,
         cancelOrder,
         payOrders,
+        listPayableOrders,
         devSimulateCapture,
         listPayments,
         loadNotifications,
@@ -1806,6 +1895,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
         updateSampleStatus,
         uploadSampleReport,
         exportSamplesCsv,
+        revealPatientPhone,
       }}
     >
       {children}

@@ -40,11 +40,14 @@ export const API_ORIGIN = new URL(API_BASE_URL).origin;
 // ---------------------------------------------------------------------------
 // Token storage (FC-04)
 // Access token: memory only (module variable), lost on reload by design.
-// Refresh token: sessionStorage (tab-scoped). PENDING: move to an HttpOnly
-// cookie once the API sets one.
+// Refresh token: HttpOnly cookie `vmart_rt` (Path=/api/auth) set by the API on
+// /auth/otp/verify and /auth/refresh. The browser never sees or stores it; auth
+// calls that need it use credentials: "include". After a reload the session is
+// restored with POST /auth/refresh {} when session meta exists.
 // ---------------------------------------------------------------------------
 const LEGACY_ACCESS_KEY = "vmart_access_token";
-const REFRESH_KEY = "vmart_refresh_token";
+/** Older builds kept the refresh token here; it is removed on load and never written. */
+const LEGACY_REFRESH_KEY = "vmart_refresh_token";
 const SESSION_META_KEY = "vmart_session_meta";
 const ACTIVE_TAB_KEY = "vmart_active_tab";
 const LAST_ACTIVE_KEY = "vmart_last_active";
@@ -58,9 +61,10 @@ export const SESSION_EXPIRED_ERROR = "Session expired. Please sign in again.";
 let accessToken: string | null = null;
 
 if (typeof window !== "undefined") {
-  // Older builds kept the access token in sessionStorage; never read it again.
+  // Older builds kept the tokens in sessionStorage; never read them again.
   try {
     sessionStorage.removeItem(LEGACY_ACCESS_KEY);
+    sessionStorage.removeItem(LEGACY_REFRESH_KEY);
   } catch {
     // storage unavailable
   }
@@ -129,19 +133,20 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
-export function getRefreshToken(): string | null {
-  return readSession(REFRESH_KEY);
+/** True when this tab had a signed-in session (meta in sessionStorage); the refresh cookie may restore it. */
+export function hasStoredSession(): boolean {
+  return getStoredSessionMeta() !== null;
 }
 
-export function setTokens(nextAccessToken: string, refreshToken?: string | null) {
+/** Stores the access token in memory. A refresh token in the body (Development only) is ignored: the cookie is used. */
+export function setTokens(nextAccessToken: string) {
   accessToken = nextAccessToken;
-  if (refreshToken) writeSession(REFRESH_KEY, refreshToken);
 }
 
-/** Clears tokens and all session keys (role meta, tab, last-active). */
+/** Clears the in-memory token and all session keys (role meta, tab, last-active). */
 export function clearSession() {
   accessToken = null;
-  writeSession(REFRESH_KEY, null);
+  writeSession(LEGACY_REFRESH_KEY, null);
   writeSession(SESSION_META_KEY, null);
   writeSession(ACTIVE_TAB_KEY, null);
   writeSession(LAST_ACTIVE_KEY, null);
@@ -227,6 +232,11 @@ function buildApiError(status: number, body: unknown, isAuthPath: boolean): ApiE
   }
   if (status === 403) return new ApiError(serverMsg || "You do not have access to this action.", status, body);
   if (status === 404) return new ApiError(serverMsg || "Not found.", status, body);
+  // 409 is a business-rule conflict (already cancelled/delivered/paid, stale version):
+  // show the server message exactly like a 400.
+  if (status === 409) {
+    return new ApiError(serverMsg || "This record was changed meanwhile. Reload and try again.", status, body);
+  }
   if (status >= 500) return new ApiError("Something went wrong on the server. Please try again.", status, body);
   return new ApiError(serverMsg || `Request failed (${status}).`, status, body);
 }
@@ -245,7 +255,8 @@ export function errorMessage(e: unknown, fallback = "Something went wrong. Pleas
 // ---------------------------------------------------------------------------
 export interface ApiLoginResponse {
   accessToken: string;
-  refreshToken: string;
+  /** null outside Development; never stored (the HttpOnly cookie is used). */
+  refreshToken?: string | null;
   expiresAtUtc: string;
   user: {
     id: string;
@@ -274,32 +285,38 @@ async function timedFetch(input: string, init: RequestInit, timeoutMs = REQUEST_
   }
 }
 
-export async function apiRefreshSession(): Promise<ApiLoginResponse | null> {
-  const rt = getRefreshToken();
-  if (!rt) return null;
-  if (refreshPromise) return refreshPromise;
+/** POST /auth/refresh {} with the HttpOnly cookie. No side effects; null on any failure. */
+async function postCookieRefresh(): Promise<ApiLoginResponse | null> {
+  try {
+    const res = await timedFetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as ApiLoginResponse;
+    return data?.accessToken ? data : null;
+  } catch {
+    return null;
+  }
+}
 
+/**
+ * Refreshes the access token from the vmart_rt cookie (single flight). The API
+ * rotates the cookie on success. A refreshToken in the body (Development) is ignored.
+ */
+export async function apiRefreshSession(): Promise<ApiLoginResponse | null> {
+  if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
-      const res = await timedFetch(`${API_BASE_URL}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: rt }),
-        credentials: "omit",
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          accessToken = null;
-          writeSession(REFRESH_KEY, null);
-        }
+      const data = await postCookieRefresh();
+      if (!data) {
+        accessToken = null;
         return null;
       }
-      const data = (await res.json()) as ApiLoginResponse;
-      if (!data?.accessToken) return null;
-      setTokens(data.accessToken, data.refreshToken);
+      setTokens(data.accessToken);
       return data;
-    } catch {
-      return null;
     } finally {
       refreshPromise = null;
     }
@@ -345,20 +362,23 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}, isRe
   const token = auth ? accessToken : null;
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
+  // Cookies only go to /auth/* calls that opt in (otp/verify, refresh, logout, password change).
+  const credentials: RequestCredentials = isAuthPath && init.credentials === "include" ? "include" : "omit";
   const res = await timedFetch(
     `${API_BASE_URL}${path}`,
-    { ...init, headers, credentials: "omit" },
+    { ...init, headers, credentials },
     timeoutMs ?? REQUEST_TIMEOUT_MS
   );
 
   if (res.ok) return res;
 
   if (res.status === 401 && auth && !isAuthPath) {
-    if (!isRetry && getRefreshToken()) {
+    const hadSession = !!token || hasStoredSession();
+    if (!isRetry && hadSession) {
       const refreshed = await apiRefreshSession();
       if (refreshed?.accessToken) return apiFetch(path, options, true);
     }
-    if (token || getRefreshToken()) {
+    if (hadSession) {
       clearSession();
       unauthorizedHandler?.();
     }
@@ -419,9 +439,10 @@ export async function apiVerifyOtp(mfaTicket: string, otp: string): Promise<ApiL
   const data = await apiRequest<ApiLoginResponse>("/auth/otp/verify", {
     method: "POST",
     auth: false,
+    credentials: "include", // the API sets the HttpOnly refresh cookie
     body: JSON.stringify({ mfaTicket, otp }),
   });
-  setTokens(data.accessToken, data.refreshToken);
+  setTokens(data.accessToken);
   return data;
 }
 
@@ -465,17 +486,31 @@ export function apiSetupPassword(token: string, newPassword: string): Promise<{ 
 export function apiChangePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
   return apiRequest("/auth/password/change", {
     method: "POST",
+    credentials: "include", // the API deletes the refresh cookie
     body: JSON.stringify({ currentPassword, newPassword }),
   });
 }
 
-/** Best-effort server logout (revokes refresh tokens, bumps token version). */
+/**
+ * Best-effort server logout (revokes refresh tokens, bumps token version, deletes
+ * the refresh cookie). Reads the in-memory token synchronously, so the caller can
+ * clear the session right after calling it. When the access token has expired
+ * (e.g. idle sign-out) it gets a fresh one from the cookie first, without storing it.
+ */
 export async function apiLogout(): Promise<void> {
-  if (!accessToken) return;
+  const current = isAccessTokenValid(5) ? accessToken : null;
+  const hadSession = !!accessToken || hasStoredSession();
+  if (!current && !hadSession) return;
   try {
-    await apiFetch("/auth/logout", { method: "POST" });
+    const token = current || (await postCookieRefresh())?.accessToken;
+    if (!token) return;
+    await timedFetch(`${API_BASE_URL}/auth/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
+    });
   } catch {
-    // Local sign-out proceeds even if the token already expired.
+    // Local sign-out proceeds even if the server call fails.
   }
 }
 

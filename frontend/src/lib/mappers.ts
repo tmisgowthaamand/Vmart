@@ -200,6 +200,8 @@ export function mapMaterialOrder(o: MaterialOrderDto): MaterialOrder {
     paid: !!o.paid,
     how: o.paymentMethod || undefined,
     po: o.poNumber || undefined,
+    cancelReason: o.cancelReason ?? null,
+    cancelNote: o.cancelNote ?? null,
     it: (o.items || []).map((i) => ({
       id: i.materialId,
       n: i.name,
@@ -315,10 +317,17 @@ export function groupOutlabSamples(rows: TestSampleForOutlabDto[], outlabId: str
           ph: s.patientPhone || "",
           ref: s.sampleReference,
           dr: s.referringDoctor || "",
+          phMasked: !!s.patientPhoneMasked,
+          phSampleId: s.sampleId,
         },
         sm: [],
       };
       grouped.set(s.orderId, order);
+    } else if (order.pat.phMasked && !s.patientPhoneMasked) {
+      // FO-09: masking is per sample status; show the plain number when any sample of the order still has it.
+      order.pat.ph = s.patientPhone || "";
+      order.pat.phMasked = false;
+      order.pat.phSampleId = s.sampleId;
     }
     order.sm.push({
       sid: s.sampleId,
