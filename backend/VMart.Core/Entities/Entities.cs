@@ -46,6 +46,11 @@ public static class VMartConstants
         "Temperature not kept",
         "Label does not match"
     };
+    /// <summary>Free-text rejection reasons must start with this prefix, followed by at most 300 characters (BC-12).</summary>
+    public const string OtherRejectionPrefix = "Other:";
+    public const int SampleStatusReportReady = 4;
+    public const int SampleStatusReceived = 2;
+    public const int SampleStatusRejected = -1;
 }
 
 /// <summary>How the lab chose to pay for an order (BC-01). Stored on the order.</summary>
@@ -227,6 +232,8 @@ public class Material
     public int Stock { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Postgres xmin concurrency token (BC-15). Returned to Admin as "version".</summary>
+    public uint Version { get; set; }
     public List<MaterialPhoto> Photos { get; set; } = new();
 }
 
@@ -257,6 +264,10 @@ public class Lab
     public decimal CreditBalance { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Last time the Client Master sync created or checked this lab (b2b labs only, BA-06).</summary>
+    public DateTime? ClientMasterSyncedAtUtc { get; set; }
+    /// <summary>Postgres xmin concurrency token (BC-15).</summary>
+    public uint Version { get; set; }
 }
 
 public class Outlab
@@ -269,6 +280,51 @@ public class Outlab
     public string Phone { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Bank account holder name for outlab payouts (BC-18).</summary>
+    public string? BankAccountName { get; set; }
+    /// <summary>Full bank account number, encrypted at rest with PiiProtector (EF value converter). Only the last 4 digits are returned.</summary>
+    public string? BankAccountNumber { get; set; }
+    /// <summary>Last 4 digits of the account number, stored plain for display.</summary>
+    public string? BankAccountLast4 { get; set; }
+    /// <summary>IFSC code (^[A-Z]{4}0[A-Z0-9]{6}$).</summary>
+    public string? BankIfsc { get; set; }
+}
+
+public static class OutlabDocumentTypes
+{
+    public const string Agreement = "Agreement";
+    public const string NablCertificate = "NablCertificate";
+    public const string CapCertificate = "CapCertificate";
+    public const string Other = "Other";
+    public static readonly string[] All = { Agreement, NablCertificate, CapCertificate, Other };
+}
+
+/// <summary>Outlab onboarding document (agreement, NABL/CAP certificate). File kept in private encrypted storage (BC-18).</summary>
+public class OutlabDocument
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string OutlabId { get; set; } = string.Empty;
+    /// <summary><see cref="OutlabDocumentTypes"/>.</summary>
+    public string Type { get; set; } = OutlabDocumentTypes.Other;
+    public string? Title { get; set; }
+    public DateTime? ExpiresOnUtc { get; set; }
+    public string StorageKey { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = "application/pdf";
+    public long SizeBytes { get; set; }
+    public string UploadedByUserId { get; set; } = string.Empty;
+    public DateTime UploadedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Consumed report-download links (BC-21): one row per used token (SHA-256 of the token), so each link works once.</summary>
+public class ReportLinkUse
+{
+    /// <summary>Upper-case hex SHA-256 of the raw token.</summary>
+    public string TokenHash { get; set; } = string.Empty;
+    public string SampleId { get; set; } = string.Empty;
+    public string UserId { get; set; } = string.Empty;
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime UsedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class LabTest
@@ -285,8 +341,22 @@ public class LabTest
     public decimal OutlabRate { get; set; }
     /// <summary>What the ordering Lab pays AVMLabs. Null = awaiting Admin pricing. NEVER expose to Outlab role.</summary>
     public decimal? LabPrice { get; set; }
+    /// <summary>
+    /// Stored "live" flag used by every lab query together with LabPrice != null (BC-07):
+    /// always OutlabActive AND AdminActive AND NOT AwaitingReview. Set only through <see cref="RecomputeIsActive"/>.
+    /// </summary>
     public bool IsActive { get; set; } = true;
+    /// <summary>The outlab's own on/off switch (outlab toggle).</summary>
+    public bool OutlabActive { get; set; } = true;
+    /// <summary>Admin's on/off switch (admin toggle).</summary>
+    public bool AdminActive { get; set; } = true;
+    /// <summary>True after the outlab changed name, department, sample/storage or rate of an Admin-priced test. Not live until Admin approves.</summary>
+    public bool AwaitingReview { get; set; }
+    public DateTime? ReviewRequestedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Live for labs = both switches on and not awaiting Admin review (LabPrice is checked separately).</summary>
+    public void RecomputeIsActive() => IsActive = OutlabActive && AdminActive && !AwaitingReview;
 }
 
 public class MaterialOrder
@@ -311,6 +381,8 @@ public class MaterialOrder
     public decimal Sgst { get; set; }
     public decimal Igst { get; set; }
     public decimal Total { get; set; }
+    /// <summary>Postgres xmin concurrency token (BC-15).</summary>
+    public uint Version { get; set; }
     public List<MaterialOrderItem> Items { get; set; } = new();
 }
 
@@ -347,6 +419,7 @@ public class TestOrder
     public string PatientName { get; set; } = string.Empty;
     public int PatientAge { get; set; }
     public string PatientSex { get; set; } = "Female";
+    /// <summary>Encrypted at rest with AES-256-GCM (Security:PiiEncryptionKey) by an EF value converter (BA-12). Plain legacy rows still read.</summary>
     public string PatientPhone { get; set; } = string.Empty;
     public string SampleReference { get; set; } = string.Empty;
     public string ReferringDoctor { get; set; } = string.Empty;
@@ -356,6 +429,8 @@ public class TestOrder
     public decimal Sgst { get; set; }
     public decimal Igst { get; set; }
     public decimal Total { get; set; }
+    /// <summary>Postgres xmin concurrency token (BC-15).</summary>
+    public uint Version { get; set; }
     public List<TestSample> Samples { get; set; } = new();
 }
 
@@ -379,7 +454,47 @@ public class TestSample
     public string? ReportStorageKey { get; set; }
     public string? ReportFileName { get; set; }
     public string? ReportContentType { get; set; }
+    /// <summary>Number of the current report version in report_versions (0 = no file yet).</summary>
+    public int ReportVersion { get; set; }
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Postgres xmin concurrency token (BC-15).</summary>
+    public uint Version { get; set; }
+}
+
+/// <summary>Every uploaded report file is kept as a version (BC-08). Files are never overwritten or deleted on re-upload.</summary>
+public class ReportVersion
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string SampleId { get; set; } = string.Empty;
+    public int VersionNo { get; set; }
+    public string StorageKey { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = "application/pdf";
+    public long SizeBytes { get; set; }
+    /// <summary>SHA-256 (hex) of the plain file as uploaded.</summary>
+    public string Sha256 { get; set; } = string.Empty;
+    public string UploadedByUserId { get; set; } = string.Empty;
+    public DateTime UploadedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public static class NotificationKinds
+{
+    public const string ReportReady = "REPORT_READY";
+}
+
+/// <summary>In-app notification for a lab (BC-08). Never contains prices.</summary>
+public class Notification
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string LabId { get; set; } = string.Empty;
+    public string Kind { get; set; } = NotificationKinds.ReportReady;
+    public string Title { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string EntityType { get; set; } = string.Empty;
+    public string EntityId { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? ReadAtUtc { get; set; }
+    public string? ReadByUserId { get; set; }
 }
 
 /// <summary>
@@ -572,6 +687,12 @@ public class AuditLog
     public string EntityId { get; set; } = string.Empty;
     public string? Details { get; set; }
     public string? IpAddress { get; set; }
+    /// <summary>Client User-Agent (max 512 characters).</summary>
+    public string? UserAgent { get; set; }
+    /// <summary>IDs of every record exposed or changed by the action (e.g. sample IDs in a patient list or CSV export). text[].</summary>
+    public string[]? ItemIds { get; set; }
+    /// <summary>jsonb: { "before": {...}, "after": {...} } for edits (BC-09). Never holds secrets or prices shown to the wrong role.</summary>
+    public string? Changes { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 

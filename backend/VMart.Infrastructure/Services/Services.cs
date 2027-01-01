@@ -262,19 +262,22 @@ public class JwtTokenService : ITokenService
     public string CreateReportDownloadToken(string sampleId, string userId, string userRole, TimeSpan ttl)
     {
         var exp = DateTimeOffset.UtcNow.Add(ttl).ToUnixTimeSeconds();
-        var payload = $"{sampleId}|{userId}|{userRole}|{exp}";
+        // BC-21: random jti so every link is unique; the download endpoint stores its hash and refuses a second use.
+        var jti = SecureTokens.NewUrlToken(16);
+        var payload = $"{sampleId}|{userId}|{userRole}|{exp}|{jti}";
         var payloadB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         var sig = Sign(payloadB64);
         return $"{payloadB64}.{sig}";
     }
 
-    public (bool Valid, string SampleId, string UserId, string UserRole) ValidateReportDownloadToken(string token)
+    public (bool Valid, string SampleId, string UserId, string UserRole, DateTime ExpiresAtUtc) ValidateReportDownloadToken(string token)
     {
-        var parts = token.Split('.');
-        if (parts.Length != 2) return (false, "", "", "");
+        var invalid = (false, "", "", "", DateTime.MinValue);
+        var parts = (token ?? string.Empty).Split('.');
+        if (parts.Length != 2) return invalid;
         var expected = Sign(parts[0]);
         if (!_keys.FixedTimeEqualsHex(expected, parts[1]))
-            return (false, "", "", "");
+            return invalid;
 
         try
         {
@@ -282,68 +285,15 @@ public class JwtTokenService : ITokenService
             switch (b64.Length % 4) { case 2: b64 += "=="; break; case 3: b64 += "="; break; }
             var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
             var segs = decoded.Split('|');
-            if (segs.Length != 4) return (false, "", "", "");
+            if (segs.Length != 5 || segs[4].Length == 0) return invalid;
             if (!long.TryParse(segs[3], out var exp) || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp)
-                return (false, "", "", "");
-            return (true, segs[0], segs[1], segs[2]);
+                return invalid;
+            return (true, segs[0], segs[1], segs[2], DateTimeOffset.FromUnixTimeSeconds(exp).UtcDateTime);
         }
-        catch { return (false, "", "", ""); }
+        catch { return invalid; }
     }
 
     private string Sign(string data) => _keys.ComputeHmacHex(SecretPurpose.ReportLink, $"report:{data}");
-}
-
-public class LocalPrivateFileStorageService : IFileStorageService
-{
-    private readonly string _root;
-
-    public LocalPrivateFileStorageService(IConfiguration config, IHostEnvironment env)
-    {
-        var configured = config["Storage:PrivateRoot"];
-        _root = string.IsNullOrWhiteSpace(configured)
-            ? Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "private_storage"))
-            : Path.GetFullPath(configured);
-        Directory.CreateDirectory(_root);
-    }
-
-    public async Task<string> SavePrivateFileAsync(string folder, string fileName, Stream content)
-    {
-        var safeFolder = new string(folder.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
-        var ext = Path.GetExtension(fileName).ToLowerInvariant();
-        var key = $"{safeFolder}/{Guid.NewGuid():N}{ext}";
-        var full = ResolveSafePath(key);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        await using var fs = File.Create(full);
-        await content.CopyToAsync(fs);
-        return key;
-    }
-
-    public Task<(Stream Content, string FileName)?> OpenPrivateFileAsync(string storageKey)
-    {
-        var full = ResolveSafePath(storageKey);
-        if (!File.Exists(full)) return Task.FromResult<(Stream, string)?>(null);
-        Stream s = File.OpenRead(full);
-        return Task.FromResult<(Stream, string)?>((s, Path.GetFileName(full)));
-    }
-
-    public Task DeleteIfExistsAsync(string? storageKey)
-    {
-        if (string.IsNullOrWhiteSpace(storageKey)) return Task.CompletedTask;
-        var full = ResolveSafePath(storageKey);
-        if (File.Exists(full)) File.Delete(full);
-        return Task.CompletedTask;
-    }
-
-    private string ResolveSafePath(string key)
-    {
-        if (string.IsNullOrWhiteSpace(key) || Path.IsPathRooted(key) || key.Contains(".."))
-            throw new UnauthorizedAccessException("Invalid storage path.");
-        var rootWithSep = _root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var full = Path.GetFullPath(Path.Combine(_root, key.Replace('/', Path.DirectorySeparatorChar)));
-        if (!full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
-            throw new UnauthorizedAccessException("Invalid storage path.");
-        return full;
-    }
 }
 
 public class TwoFactorOtpSender : IOtpSender
@@ -416,40 +366,5 @@ public class TwoFactorOtpSender : IOtpSender
             _logger.LogError("2Factor.in OTP request error ({ErrorType}) for {UserCode}", ex.GetType().Name, userCode);
             return false;
         }
-    }
-}
-
-public class ClientMasterSyncService : IClientMasterSync
-{
-    private readonly ILogger<ClientMasterSyncService> _logger;
-    public ClientMasterSyncService(ILogger<ClientMasterSyncService> logger) => _logger = logger;
-
-    public Task<int> SyncB2BClientsAsync()
-    {
-        // Hook existing AVMLabs Client Master API/DB here
-        _logger.LogInformation("Client Master sync invoked (placeholder implementation).");
-        return Task.FromResult(0);
-    }
-}
-
-public class AuditService : IAuditService
-{
-    private readonly VMartDbContext _db;
-    public AuditService(VMartDbContext db) => _db = db;
-
-    public async Task LogAsync(string userId, string role, string action, string entityType, string entityId, string? details = null, string? ipAddress = null)
-    {
-        _db.AuditLogs.Add(new AuditLog
-        {
-            UserId = userId,
-            UserRole = role,
-            Action = action,
-            EntityType = entityType,
-            EntityId = entityId,
-            Details = details,
-            IpAddress = ipAddress,
-            CreatedAtUtc = DateTime.UtcNow
-        });
-        await _db.SaveChangesAsync();
     }
 }

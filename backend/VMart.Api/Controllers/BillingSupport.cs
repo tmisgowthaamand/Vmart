@@ -169,23 +169,6 @@ internal static class BillingSupport
     }
 
     /// <summary>Resolves a lab's GST state code or returns a user-facing error.</summary>
-    public static (string? Code, string? Error) ResolveLabStateCode(string? gstin, string? stateCode, string state)
-    {
-        var g = (gstin ?? "").Trim().ToUpperInvariant();
-        if (g.Length > 0 && !GstStates.IsValidGstin(g))
-            return (null, "GSTIN is not valid (15 characters, valid state code and check digit).");
-        var fromGstin = GstStates.CodeFromGstin(g);
-        var explicitCode = (stateCode ?? "").Trim();
-        if (explicitCode.Length > 0 && !GstStates.IsValidCode(explicitCode))
-            return (null, "State code must be a 2-digit GST state code (e.g. 36 for Telangana).");
-        if (fromGstin != null && explicitCode.Length > 0 && explicitCode != fromGstin)
-            return (null, $"State code {explicitCode} does not match the GSTIN (state code {fromGstin}).");
-        var code = GstStates.Resolve(g, explicitCode, state);
-        if (code == null)
-            return (null, "State is not a recognised Indian state/UT. Use the full state name or provide the 2-digit GST state code.");
-        var fromName = GstStates.CodeFromName(state);
-        if (fromName != null && fromName != code && !(fromName == "37" && code == "28"))
-            return (null, $"State '{state}' does not match GST state code {code} ({GstStates.NameOf(code)}).");
-        return (code, null);
-    }
+    public static (string? Code, string? Error) ResolveLabStateCode(string? gstin, string? stateCode, string state) =>
+        GstStates.ResolveChecked(gstin, stateCode, state);
 }

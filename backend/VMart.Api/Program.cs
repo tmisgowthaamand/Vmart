@@ -21,7 +21,14 @@ using VMart.Core.Interfaces;
 using VMart.Infrastructure.Data;
 using VMart.Infrastructure.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+// BA-14: "export-openapi <path>" writes swagger.json without a database or production secrets, so it runs with the
+// Development environment (startup guards are for serving traffic; the command serves nothing and exits).
+var exportOpenApi = ExportOpenApiCommand.IsInvoked(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    EnvironmentName = exportOpenApi ? Environments.Development : null
+});
 var isDev = builder.Environment.IsDevelopment();
 var config = builder.Configuration;
 
@@ -49,6 +56,19 @@ var paymentOptions = PaymentGatewayOptions.From(config, builder.Environment);
 startupErrors.AddRange(paymentOptions.Validate(builder.Environment));
 // BC-03: GST invoice numbers must stay within 16 characters.
 startupErrors.AddRange(DocumentNumberService.Validate(config));
+// BA-05: private storage provider (Local | S3 | AzureBlob).
+var storageOptions = StorageOptions.From(config);
+startupErrors.AddRange(storageOptions.Validate(builder.Environment));
+// BC-21: report links are short-lived (1-15 minutes, default 5) and single use.
+var reportLinkMinutes = 5;
+if (!string.IsNullOrWhiteSpace(config["Reports:LinkMinutes"]))
+{
+    if (!int.TryParse(config["Reports:LinkMinutes"], NumberStyles.None, CultureInfo.InvariantCulture, out reportLinkMinutes) || reportLinkMinutes is < 1 or > 15)
+        startupErrors.Add("Reports:LinkMinutes must be a whole number from 1 to 15.");
+}
+// BA-06: Client Master integration (disabled until AVMLabs provides the API).
+var clientMasterOptions = ClientMasterOptions.From(config);
+startupErrors.AddRange(clientMasterOptions.Validate());
 if (startupErrors.Count > 0)
     throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", startupErrors));
 
@@ -121,12 +141,30 @@ builder.Services.AddRateLimiter(opts =>
 // ---------------- Services ----------------
 // One validated source for every signing/HMAC key (BA-19, BA-27). Constructing it here fails startup on weak secrets.
 var securityKeys = new SecurityKeyProvider(config, builder.Environment);
+// BA-12: data encryption keys (PII columns and stored files). Required outside Development.
+var (dataKeys, dataKeyErrors) = DataProtectionKeys.Resolve(config, builder.Environment, securityKeys.JwtSigningKey);
+if (dataKeys == null)
+    throw new InvalidOperationException("Startup configuration is invalid: " + string.Join(" ", dataKeyErrors));
+PiiProtector.Configure(dataKeys.PiiKey);
 builder.Services.AddSingleton(securityKeys);
 builder.Services.AddSingleton<ISecretHasher>(securityKeys);
 builder.Services.AddSingleton<AuthUserCodeRateLimiter>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<IPasswordSetupService, PasswordSetupService>();
-builder.Services.AddSingleton<IFileStorageService, LocalPrivateFileStorageService>();
+builder.Services.AddSingleton(storageOptions);
+switch (storageOptions.Provider)
+{
+    case StorageOptions.S3: builder.Services.AddSingleton<IFileStorageProvider, S3FileStorageProvider>(); break;
+    case StorageOptions.AzureBlob: builder.Services.AddSingleton<IFileStorageProvider, AzureBlobFileStorageProvider>(); break;
+    default: builder.Services.AddSingleton<IFileStorageProvider, LocalFileStorageProvider>(); break;
+}
+// Every file is AES-256-GCM encrypted before it reaches the provider; legacy plain files are still readable.
+var fileCipher = new FileCipher(dataKeys.FileKey);
+builder.Services.AddSingleton<IFileStorageService>(sp => new EncryptingFileStorageService(sp.GetRequiredService<IFileStorageProvider>(), fileCipher));
+builder.Services.AddSingleton(new ReportLinkOptions(TimeSpan.FromMinutes(reportLinkMinutes)));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IRequestInfo, HttpRequestInfo>();
+builder.Services.AddSingleton<IExternalNotificationSender, NoopNotificationSender>();
 builder.Services.AddSingleton(paymentOptions);
 if (paymentOptions.Provider == VMart.Core.Entities.PaymentProviders.Simulated)
 {
@@ -143,7 +181,11 @@ builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddHostedService<PendingPaymentExpiryService>();
 // BA-17: the 2Factor URL contains the API key and OTP, so never log this client's requests.
 builder.Services.AddHttpClient<IOtpSender, TwoFactorOtpSender>().RemoveAllLoggers();
+builder.Services.AddSingleton(clientMasterOptions);
+builder.Services.AddHttpClient<IClientMasterClient, ClientMasterClient>();
 builder.Services.AddScoped<IClientMasterSync, ClientMasterSyncService>();
+if (clientMasterOptions.SyncIntervalMinutes > 0)
+    builder.Services.AddHostedService<ClientMasterSyncHostedService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddSingleton<IInvoicePdfService, GstPdfService>();
 
@@ -215,6 +257,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 builder.Services.AddHealthChecks();
 builder.Services.AddControllers();
+// BC-30: multipart bodies up to 11 MB (files are checked against 10 MB with a clear message in the controllers).
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = UploadLimits.MaxRequestBytes);
 
 // BA-23: HSTS for one year including subdomains (applied outside Development).
 builder.Services.AddHsts(o =>
@@ -252,6 +296,8 @@ builder.Services.AddCors(opts =>
          .AllowAnyHeader()
          .AllowAnyMethod()
          .AllowCredentials()
+         // BC-11: paging total and billing warning must be readable by the browser.
+         .WithExposedHeaders("X-Total-Count", "X-VMart-Warning", "Content-Disposition")
          .SetPreflightMaxAge(TimeSpan.FromHours(1)));
 });
 
@@ -292,6 +338,22 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+foreach (var w in dataKeys.Warnings) app.Logger.LogWarning("{Warning}", w);
+if (storageOptions.Provider == StorageOptions.Local && !app.Environment.IsDevelopment())
+    app.Logger.LogWarning("Storage:Provider=Local in {Environment}: files live on the local disk at Storage:PrivateRoot; make sure it is a persistent, backed-up disk.", app.Environment.EnvironmentName);
+
+if (exportOpenApi)
+{
+    Environment.ExitCode = ExportOpenApiCommand.Run(app.Services, args);
+    return;
+}
+// BA-12: re-writes plain legacy patient phones / bank account numbers encrypted, then exits.
+if (EncryptPiiCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await EncryptPiiCommand.RunAsync(app.Services, args);
+    return;
+}
 
 if (securityKeys.UsingEphemeralDevKey)
     app.Logger.LogWarning("Jwt:Secret not set in Development; using a random per-process signing key (tokens end on restart).");
@@ -439,24 +501,6 @@ app.MapMethods("/", new[] { "GET", "HEAD" }, () => Microsoft.AspNetCore.Http.Res
     health = "/health",
     api = "/api/settings"
 }));
-app.MapGet("/api/settings", async (VMartDbContext db) =>
-{
-    var dict = await db.AppSettings.ToDictionaryAsync(s => s.Key, s => s.Value);
-    var gstRaw = dict.GetValueOrDefault("DefaultTestGstRate", VMart.Core.Entities.VMartConstants.TestDefaultGst.ToString());
-    // BA-15 / C5: only an allowed service rate is ever advertised; anything else falls back to 18.
-    var gstRate = decimal.TryParse(gstRaw, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedGst) && TaxAndCsvHelpers.IsAllowedServiceGstRate(parsedGst)
-        ? parsedGst : VMart.Core.Entities.VMartConstants.TestDefaultGst;
-    return Microsoft.AspNetCore.Http.Results.Ok(new
-    {
-        sellerName = dict.GetValueOrDefault("SellerName", VMart.Core.Entities.VMartConstants.DefaultSellerName),
-        sellerState = dict.GetValueOrDefault("SellerState", VMart.Core.Entities.VMartConstants.DefaultSellerState),
-        logoUrl = dict.GetValueOrDefault("LogoUrl", VMart.Core.Entities.VMartConstants.DefaultLogoUrl),
-        defaultTestGstRate = gstRate,
-        defaultTestSacCode = dict.GetValueOrDefault("DefaultTestSacCode", VMart.Core.Entities.VMartConstants.TestDefaultSac),
-        gstSlabs = VMart.Core.Entities.VMartConstants.GstSlabs,
-        serviceGstRates = VMart.Core.Entities.VMartConstants.ServiceGstRates
-    });
-});
 app.MapControllers();
 
 app.Run();

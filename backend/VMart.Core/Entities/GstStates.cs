@@ -145,6 +145,30 @@ public static class GstStates
         return g.Length >= 2 && char.IsDigit(g[0]) && char.IsDigit(g[1]) && IsValidCode(g[..2]) ? g[..2] : null;
     }
 
+    /// <summary>
+    /// Resolves and cross-checks a buyer/seller GST state code (BC-13): GSTIN format + check digit, explicit code,
+    /// and state name must agree. Returns the code or a user-facing error. Used by Admin edits and the Client Master sync.
+    /// </summary>
+    public static (string? Code, string? Error) ResolveChecked(string? gstin, string? stateCode, string? state)
+    {
+        var g = (gstin ?? "").Trim().ToUpperInvariant();
+        if (g.Length > 0 && !IsValidGstin(g))
+            return (null, "GSTIN is not valid (15 characters, valid state code and check digit).");
+        var fromGstin = CodeFromGstin(g);
+        var explicitCode = (stateCode ?? "").Trim();
+        if (explicitCode.Length > 0 && !IsValidCode(explicitCode))
+            return (null, "State code must be a 2-digit GST state code (e.g. 36 for Telangana).");
+        if (fromGstin != null && explicitCode.Length > 0 && explicitCode != fromGstin)
+            return (null, $"State code {explicitCode} does not match the GSTIN (state code {fromGstin}).");
+        var code = Resolve(g, explicitCode, state);
+        if (code == null)
+            return (null, "State is not a recognised Indian state/UT. Use the full state name or provide the 2-digit GST state code.");
+        var fromName = CodeFromName(state);
+        if (fromName != null && fromName != code && !(fromName == "37" && code == "28"))
+            return (null, $"State '{state}' does not match GST state code {code} ({NameOf(code)}).");
+        return (code, null);
+    }
+
     /// <summary>GSTIN first, then explicit code, then state name.</summary>
     public static string? Resolve(string? gstin, string? explicitCode, string? stateName) =>
         CodeFromGstin(gstin)

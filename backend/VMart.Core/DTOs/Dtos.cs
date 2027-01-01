@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using VMart.Core.Validation;
 
 namespace VMart.Core.DTOs;
 
@@ -114,17 +115,25 @@ public record MaterialDto(
     decimal PriceExclGst,
     int Stock,
     bool IsActive,
-    List<string> PhotoIds
+    List<string> PhotoIds,
+    /// <summary>Row version (Postgres xmin). Send it back in PUT to get 409 on a stale edit (BC-15). 0 for Lab views.</summary>
+    uint Version = 0
 );
 
 public record MaterialUpsertRequest(
-    [Required] string Name,
-    [Required] string CategoryId,
-    [Required] string PackSize,
-    string? HsnCode,
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(50)] string CategoryId,
+    [Required, MaxLength(100)] string PackSize,
+    /// <summary>Optional HSN: 4, 6 or 8 digits.</summary>
+    [MaxLength(8), RegularExpression(InputRules.HsnPattern, ErrorMessage = "HSN code must be 4, 6 or 8 digits.")] string? HsnCode,
     [Range(0, 100000000)] decimal PriceExclGst,
     [Range(0, 40)] decimal GstRate,
-    [Range(0, 10000000)] int Stock
+    /// <summary>Absolute stock. Ignored on update when StockAdjustment is sent.</summary>
+    [Range(0, 10000000)] int Stock,
+    /// <summary>Update only: +/- change applied to the CURRENT stock under a row lock (BC-15). Result must stay &gt;= 0.</summary>
+    [Range(-10000000, 10000000)] int? StockAdjustment = null,
+    /// <summary>Update only: the version from GET. When sent and stale, the update returns 409.</summary>
+    uint? Version = null
 );
 
 // ---------- Labs & Outlabs ----------
@@ -151,7 +160,8 @@ public record LabDto(
 
 public record LabUpsertRequest(
     [Required, MaxLength(200)] string Name,
-    [Required, MaxLength(20)] string Phone,
+    /// <summary>Indian mobile; stored as 10 digits (+91 / 0 prefix stripped).</summary>
+    [Required, MaxLength(20), IndianMobile] string Phone,
     [Required, MaxLength(100)] string City,
     [Required, MaxLength(100)] string State,
     [MaxLength(15)] string? Gstin,
@@ -169,15 +179,25 @@ public record OutlabDto(
     string Phone,
     int LiveTestsCount,
     decimal PayableAmount,
-    bool IsActive
+    bool IsActive,
+    string? BankAccountName = null,
+    /// <summary>Masked account number, e.g. "XXXXXX1234". The full number is never returned.</summary>
+    string? BankAccountMasked = null,
+    string? BankIfsc = null,
+    /// <summary>Tests of this outlab waiting for Admin review after an outlab edit (BC-07).</summary>
+    int TestsAwaitingReview = 0
 );
 
 public record OutlabUpsertRequest(
-    [Required] string Name,
-    [Required] string Phone,
-    [Required] string City,
-    [Required] string State,
-    [Required] string Accreditation
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(20), IndianMobile] string Phone,
+    [Required, MaxLength(100)] string City,
+    [Required, MaxLength(100)] string State,
+    [Required, MaxLength(100)] string Accreditation,
+    [MaxLength(200)] string? BankAccountName = null,
+    /// <summary>9-18 digits. Omit (null) to keep the stored number; send "" to clear bank details.</summary>
+    [MaxLength(18), RegularExpression(InputRules.BankAccountPattern, ErrorMessage = "Bank account number must be 9-18 digits.")] string? BankAccountNumber = null,
+    [MaxLength(11), RegularExpression(InputRules.IfscPattern, ErrorMessage = "IFSC must look like ABCD0123456.")] string? BankIfsc = null
 );
 
 // ---------- Tests (STRICT ROLE SEPARATION!) ----------
@@ -195,7 +215,21 @@ public record TestAdminDto(
     decimal OutlabRate,
     decimal? LabPrice,
     decimal? Margin,
-    bool IsActive
+    /// <summary>Live flag = OutlabActive AND AdminActive AND NOT AwaitingReview (and a lab price is set for labs to see it).</summary>
+    bool IsActive,
+    /// <summary>True after the outlab changed name/department/sample/rate of a priced test; not live until PATCH tests/{id}/approve (BC-07).</summary>
+    bool AwaitingReview = false,
+    /// <summary>The outlab's own switch.</summary>
+    bool OutlabActive = true,
+    /// <summary>Admin's switch (PATCH tests/{id}/toggle).</summary>
+    bool AdminActive = true,
+    DateTime? ReviewRequestedAtUtc = null
+);
+
+/// <summary>Admin approval of an outlab change (BC-07). Optional new lab price (same rules as PATCH price).</summary>
+public record ApproveTestRequest(
+    [Range(0.01, 10000000)] decimal? LabPrice = null,
+    bool ConfirmBelowCost = false
 );
 
 /// <summary>Lab (client) view: NEVER includes OutlabRate.</summary>
@@ -222,19 +256,28 @@ public record TestForOutlabDto(
     decimal GstRate,
     int TatDays,
     decimal OutlabRate,
+    /// <summary>True once Admin has set a lab price.</summary>
     bool IsApprovedByAdmin,
-    bool IsActive
+    /// <summary>The outlab's own on/off switch (what PATCH my-tests/{id}/toggle changes).</summary>
+    bool IsActive,
+    /// <summary>True while an outlab change waits for AVMLabs review (BC-07).</summary>
+    bool AwaitingReview = false,
+    /// <summary>True when labs can order it (priced, approved, both switches on).</summary>
+    bool IsLive = false,
+    /// <summary>"Waiting for AVMLabs pricing" | "Waiting for AVMLabs review" | "Live" | "Turned off by you" | "Not offered by AVMLabs".</summary>
+    string ReviewStatus = ""
 );
 
 public record TestAdminUpsertRequest(
-    [Required] string OutlabId,
-    [Required] string Name,
-    [Required] string Department,
-    [Required] string SampleAndStorage,
+    [Required, MaxLength(50)] string OutlabId,
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(100)] string Department,
+    [Required, MaxLength(300)] string SampleAndStorage,
     [Range(1, 180)] int TatDays,
     [Range(0, 10000000)] decimal OutlabRate,
     [Range(0, 10000000)] decimal? LabPrice,
-    [MaxLength(8)] string? SacCode = null,
+    /// <summary>Optional SAC (99xxxx). Default 999312.</summary>
+    [MaxLength(6), RegularExpression(InputRules.SacPattern, ErrorMessage = "SAC must be 6 digits starting with 99.")] string? SacCode = null,
     /// <summary>Must be one of the GST slabs 0/5/18/40. Default 18.</summary>
     [Range(0, 40)] decimal? GstRate = null,
     /// <summary>BC-28: required (true) when LabPrice is below OutlabRate.</summary>
@@ -242,9 +285,9 @@ public record TestAdminUpsertRequest(
 );
 
 public record TestOutlabUpsertRequest(
-    [Required] string Name,
-    [Required] string Department,
-    [Required] string SampleAndStorage,
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(100)] string Department,
+    [Required, MaxLength(300)] string SampleAndStorage,
     [Range(1, 180)] int TatDays,
     [Range(0, 10000000)] decimal OutlabRate
 );
@@ -257,13 +300,13 @@ public record SetLabPriceRequest(
 
 // ---------- Orders ----------
 public record MaterialOrderItemInput(
-    [Required] string MaterialId,
+    [Required, MaxLength(50)] string MaterialId,
     [Range(1, 100000)] int Quantity
 );
 
 public record PlaceMaterialOrderRequest(
-    [Required] List<MaterialOrderItemInput> Items,
-    string? PoNumber,
+    [Required, MaxLength(200)] List<MaterialOrderItemInput> Items,
+    [MaxLength(50)] string? PoNumber,
     [Required, RegularExpression("^(now|credit)$", ErrorMessage = "PaymentMode must be 'now' or 'credit'.")] string PaymentMode
 );
 
@@ -306,17 +349,19 @@ public record MaterialOrderDto(
 );
 
 public record PatientInfoInput(
-    [Required] string Name,
+    [Required, MaxLength(200)] string Name,
     [Range(0, 120)] int Age,
-    [Required] string Sex,
-    string? Phone,
-    [Required] string SampleReference,
-    string? ReferringDoctor,
+    /// <summary>Female | Male | Other.</summary>
+    [Required, MaxLength(6), RegularExpression(InputRules.SexPattern, ErrorMessage = "Sex must be Female, Male or Other.")] string Sex,
+    /// <summary>Optional Indian mobile; stored as 10 digits, encrypted at rest.</summary>
+    [MaxLength(20), IndianMobile] string? Phone,
+    [Required, MaxLength(100)] string SampleReference,
+    [MaxLength(200)] string? ReferringDoctor,
     [Required] bool ConsentGiven
 );
 
 public record PlaceTestOrderRequest(
-    [Required] List<string> TestIds,
+    [Required, MaxLength(50)] List<string> TestIds,
     [Required] PatientInfoInput Patient,
     [Required, RegularExpression("^(now|credit)$", ErrorMessage = "PaymentMode must be 'now' or 'credit'.")] string PaymentMode
 );
@@ -425,9 +470,13 @@ public record TestSampleForOutlabDto(
     bool HasReport
 );
 
+/// <summary>
+/// Status must be exactly current + 1 (0 Ordered -&gt; 1 Collected -&gt; 2 Received -&gt; 3 In testing), or -1 to reject.
+/// Report ready (4) is set only by the report upload. Rejection reason: a listed reason or "Other: &lt;text up to 300&gt;".
+/// </summary>
 public record UpdateSampleStatusRequest(
     [Range(-1, 3)] int Status,
-    string? RejectionReason
+    [MaxLength(320)] string? RejectionReason
 );
 
 // ---------- Admin Overview & Settings ----------
@@ -442,7 +491,10 @@ public record AdminOverviewDto(
     List<MaterialDto> LowStockMaterials,
     /// <summary>Unpaid pay-now orders still waiting for online payment (not yet expired).</summary>
     decimal PayNowPendingAmount = 0,
-    int PayNowPendingCount = 0
+    int PayNowPendingCount = 0,
+    /// <summary>Priced tests changed by their outlab and waiting for Admin review (BC-07). Not in TestsAwaitingPrice.</summary>
+    List<TestAdminDto>? TestsAwaitingReview = null,
+    int TestsAwaitingReviewCount = 0
 );
 
 public record AppSettingsDto(
@@ -450,7 +502,8 @@ public record AppSettingsDto(
     [Required, MaxLength(100)] string SellerState,
     [MaxLength(15)] string SellerGstin,
     [MaxLength(500)] string SellerAddress,
-    [MaxLength(500)] string LogoUrl,
+    /// <summary>https:// URL or "/api/settings/logo" (set by the logo upload). Empty = default logo.</summary>
+    [MaxLength(500), LogoUrl] string LogoUrl,
     /// <summary>2-digit GST state code of the seller. Derived from SellerGstin (first two digits) or SellerState when omitted.</summary>
     [MaxLength(2)] string? SellerStateCode = null
 );
@@ -464,7 +517,66 @@ public record AuditLogDto(
     string EntityId,
     string? Details,
     string? IpAddress,
-    DateTime CreatedAtUtc
+    DateTime CreatedAtUtc,
+    string? UserAgent = null,
+    /// <summary>IDs of the records exposed or changed (e.g. sample IDs of a CSV export).</summary>
+    string[]? ItemIds = null,
+    /// <summary>JSON text { "before": {...}, "after": {...} } for edits.</summary>
+    string? Changes = null
+);
+
+/// <summary>In-app notification for a lab (report ready). Never contains prices or patient details.</summary>
+public record NotificationDto(
+    string Id,
+    string Kind,
+    string Title,
+    string Message,
+    string EntityType,
+    string EntityId,
+    DateTime CreatedAtUtc,
+    DateTime? ReadAtUtc
+);
+
+/// <summary>Outlab onboarding document metadata (the file is downloaded through the audited file endpoint).</summary>
+public record OutlabDocumentDto(
+    string Id,
+    string OutlabId,
+    /// <summary>Agreement | NablCertificate | CapCertificate | Other.</summary>
+    string Type,
+    string? Title,
+    string FileName,
+    string ContentType,
+    long SizeBytes,
+    DateTime? ExpiresOnUtc,
+    bool IsExpired,
+    DateTime UploadedAtUtc,
+    string UploadedByUserId
+);
+
+/// <summary>One record from the AVMLabs Client Master (assumed contract, to be confirmed with AVMLabs).</summary>
+public record ClientMasterRecord(
+    string ClientCode,
+    string Name,
+    string City,
+    string State,
+    string? StateCode = null,
+    string? Gstin = null,
+    string? Mobile = null,
+    string? Email = null,
+    /// <summary>Null = the feed does not manage credit; the lab's credit limit is never changed.</summary>
+    decimal? CreditLimit = null,
+    bool IsActive = true
+);
+
+/// <summary>Result of a Client Master sync run.</summary>
+public record ClientMasterSyncResult(
+    int Created,
+    int Updated,
+    int Deactivated,
+    int Skipped,
+    List<string> Errors,
+    /// <summary>One-time password-setup invites for new lab users (raw tokens shown once; share with each lab securely).</summary>
+    List<PasswordInviteResult>? Invites = null
 );
 
 // ---------- Invoices, Payments & Reports ----------
@@ -597,4 +709,8 @@ public record ReportLinkResponse(
     DateTime ExpiresAtUtc
 );
 
-public record ImportResultDto(int Imported, int Skipped, string Message);
+/// <summary>One skipped CSV row. Row is the 1-based line number in the file (header = row 1).</summary>
+public record ImportRowError(int Row, string Message);
+
+/// <summary>CSV import result. Errors lists at most 100 skipped rows.</summary>
+public record ImportResultDto(int Imported, int Skipped, string Message, List<ImportRowError>? Errors = null);

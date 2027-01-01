@@ -57,6 +57,10 @@ public class VMartDbContext : DbContext
     public DbSet<NumberSeries> NumberSeries => Set<NumberSeries>();
     public DbSet<OutlabSettlement> OutlabSettlements => Set<OutlabSettlement>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ReportVersion> ReportVersions => Set<ReportVersion>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<OutlabDocument> OutlabDocuments => Set<OutlabDocument>();
+    public DbSet<ReportLinkUse> ReportLinkUses => Set<ReportLinkUse>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     /// <summary>Postgres sequences for order IDs and login codes (BC-03, BC-16). Gaps are fine for these.</summary>
@@ -64,6 +68,12 @@ public class VMartDbContext : DbContext
     public const string TestOrderSeq = "test_order_number_seq";
     public const string LabCodeSeq = "lab_code_seq";
     public const string OutlabCodeSeq = "outlab_code_seq";
+
+    /// <summary>EF value converters for PII columns (BA-12). See <see cref="VMart.Infrastructure.Services.PiiProtector"/>.</summary>
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<string, string> PiiConverter =
+        new(v => VMart.Infrastructure.Services.PiiProtector.Protect(v), v => VMart.Infrastructure.Services.PiiProtector.Unprotect(v));
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<string?, string?> PiiNullableConverter =
+        new(v => v == null ? null : VMart.Infrastructure.Services.PiiProtector.Protect(v), v => v == null ? null : VMart.Infrastructure.Services.PiiProtector.Unprotect(v));
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -135,6 +145,8 @@ public class VMartDbContext : DbContext
             e.Property(x => x.GstRate).HasPrecision(5, 2);
             e.Property(x => x.PriceExclGst).HasPrecision(18, 2);
             e.HasIndex(x => x.CategoryId);
+            // BC-15: optimistic concurrency on Postgres xmin (system column, no schema change).
+            e.Property(x => x.Version).IsRowVersion();
             e.HasMany(x => x.Photos).WithOne().HasForeignKey(p => p.MaterialId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -152,12 +164,18 @@ public class VMartDbContext : DbContext
             e.Property(x => x.CreditLimit).HasPrecision(18, 2);
             e.Property(x => x.CreditBalance).HasPrecision(18, 2);
             e.Property(x => x.StateCode).HasMaxLength(2);
+            e.Property(x => x.Version).IsRowVersion();
         });
 
         b.Entity<Outlab>(e =>
         {
             e.ToTable("outlabs");
             e.HasKey(x => x.Id);
+            e.Property(x => x.BankAccountName).HasMaxLength(200);
+            e.Property(x => x.BankAccountLast4).HasMaxLength(4);
+            e.Property(x => x.BankIfsc).HasMaxLength(11);
+            // Full account number encrypted at rest (AES-256-GCM, Security:PiiEncryptionKey).
+            e.Property(x => x.BankAccountNumber).HasConversion(PiiNullableConverter);
         });
 
         b.Entity<LabTest>(e =>
@@ -175,6 +193,9 @@ public class VMartDbContext : DbContext
             e.ToTable("material_orders");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.LabId);
+            e.HasIndex(x => new { x.LabId, x.OrderedAtUtc });
+            e.HasIndex(x => x.OrderedAtUtc);
+            e.Property(x => x.Version).IsRowVersion();
             e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
             e.Property(x => x.PaymentMode).HasMaxLength(10);
             e.Property(x => x.CancelReason).HasMaxLength(40);
@@ -201,6 +222,11 @@ public class VMartDbContext : DbContext
             e.ToTable("test_orders");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.LabId);
+            e.HasIndex(x => new { x.LabId, x.OrderedAtUtc });
+            e.HasIndex(x => x.OrderedAtUtc);
+            e.Property(x => x.Version).IsRowVersion();
+            // BA-12: patient mobile encrypted at rest; plain legacy values are still read (encrypt-pii re-writes them).
+            e.Property(x => x.PatientPhone).HasConversion(PiiConverter);
             e.HasIndex(x => new { x.PaymentMode, x.Paid, x.CancelledAtUtc });
             e.Property(x => x.PaymentMode).HasMaxLength(10);
             e.Property(x => x.CancelReason).HasMaxLength(40);
@@ -218,6 +244,8 @@ public class VMartDbContext : DbContext
             e.HasKey(x => x.SampleId);
             e.HasIndex(x => x.OutlabId);
             e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => new { x.OutlabId, x.Status });
+            e.Property(x => x.Version).IsRowVersion();
             e.Property(x => x.GstRate).HasPrecision(5, 2);
             e.Property(x => x.LabPrice).HasPrecision(18, 2);
             e.Property(x => x.OutlabRate).HasPrecision(18, 2);
@@ -352,6 +380,56 @@ public class VMartDbContext : DbContext
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.CreatedAtUtc);
             e.HasIndex(x => x.UserId);
+            e.HasIndex(x => new { x.EntityType, x.EntityId });
+            e.HasIndex(x => x.Action);
+            e.Property(x => x.UserAgent).HasMaxLength(512);
+            e.Property(x => x.ItemIds).HasColumnType("text[]");
+            e.Property(x => x.Changes).HasColumnType("jsonb");
+        });
+
+        b.Entity<ReportVersion>(e =>
+        {
+            e.ToTable("report_versions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.SampleId, x.VersionNo }).IsUnique();
+            e.Property(x => x.StorageKey).HasMaxLength(200);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.ContentType).HasMaxLength(100);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.HasOne<TestSample>().WithMany().HasForeignKey(x => x.SampleId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Notification>(e =>
+        {
+            e.ToTable("notifications");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.LabId, x.ReadAtUtc, x.CreatedAtUtc });
+            e.Property(x => x.Kind).HasMaxLength(40);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.Property(x => x.EntityType).HasMaxLength(40);
+            e.Property(x => x.EntityId).HasMaxLength(100);
+        });
+
+        b.Entity<OutlabDocument>(e =>
+        {
+            e.ToTable("outlab_documents");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.OutlabId);
+            e.Property(x => x.Type).HasMaxLength(30);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.StorageKey).HasMaxLength(200);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.ContentType).HasMaxLength(100);
+            e.HasOne<Outlab>().WithMany().HasForeignKey(x => x.OutlabId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ReportLinkUse>(e =>
+        {
+            e.ToTable("report_link_uses");
+            e.HasKey(x => x.TokenHash);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasIndex(x => x.ExpiresAtUtc);
         });
 
         b.Entity<AppSetting>(e =>
