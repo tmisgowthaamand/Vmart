@@ -1,103 +1,250 @@
 # VMart — Complete Security & Production Audit Report
 
-**Date:** 29 December 2026 (Updated after 6-Agent Audit & 6-Agent Re-Audit)  
-**Project:** `c:\Users\GOWTHAAMAN\.gemini\antigravity\scratch\vmart`  
-**Stack:** Next.js 16.5.3 (React, Turbopack) · .NET 8.0 Web API · Neon PostgreSQL (`vmart`) · Swagger/OpenAPI · 2Factor.in SMS OTP  
-**Live Deployments:** Frontend (`https://vmart-chi.vercel.app`) · Backend (`https://vmart-y43c.onrender.com`)
+**Date:** 1 January 2027 (full re-audit against the client requirements + remediation)
+**Project:** `c:\Users\GOWTHAAMAN\.gemini\antigravity\scratch\vmart`
+**Branch:** `fix/audit-remediation` (10 commits on top of `main`)
+**Stack:** Next.js 16.5.3 (React 19.3.1) · .NET 8.0 Web API · PostgreSQL (Neon) · Swagger/OpenAPI · 2Factor.in SMS OTP
 
 ---
 
 ## 1. Overall Scoreboard
 
-| Area | Status | Local Ready | Production Ready | Summary |
-| --- | :---: | :---: | :---: | --- |
-| **Frontend (Next.js + React)** | ✅ | **100%** | **96%** | All 3 logins (Admin 8 tabs, Lab 6 tabs, Outlab 2 tabs), 2-step SMS OTP, `Space Grotesk` + `Inter` fonts, **10 wireframe categories (5×2 login grid)**, **54 active real AVMLabs product photos (`M0038`–`M0103`) + 22 legacy (`m1`–`m22`) = 76 verified files**, dynamic material codes across all portals/invoices, silent single-flight JWT refresh + 30s timeout, HSTS + security headers, clean user-facing toast wording (zero `"database"`/`"saved to DB"`), full-screen Photo Viewer (`Escape` capture fix), `createPortal` modals, responsive `2×2`/`3×3` grids. |
-| **Backend (.NET 8.0 Web API)** | ✅ | **100%** | **97%** | `.NET 8.0 LTS` (`0 Warning(s), 0 Error(s)` Release build), **all raw SQL uses quoted PascalCase** (`"Id"`, `"Stock"`, `"IsActive"`), atomic `ExecuteUpdateAsync` on OTP attempt/consumption & refresh-token rotation, `[MaxLength]` on auth DTOs, `FOR UPDATE` row locking on order cancel / sample rejection / payment webhook, exact comma-token matching on `OrderIdsCsv`, sorted stock decrement (deadlock-safe), `inv.SellerState` snapshot on recalculation, webhook amount re-verification (`409 Conflict` on mismatch), dual 8-col/7-col `ImportMaterials` CSV support, global `240/min/IP` + `auth` `15/min/IP` + `accounts` `60/min/IP` rate limiters. |
-| **Database (Neon PostgreSQL)** | ✅ | **100%** | **94%** | Dedicated `vmart` Neon project, 17 tables, **10 standard categories**, **54 active real AVMLabs materials (`M0038`–`M0103`)**, **22 hidden legacy materials (`m1`–`m22`)**. Separate Test vs. Live branch split pending. |
-| **REST API & Swagger/OpenAPI** | ✅ | **100%** | **95%** | Strictly API-only architecture (zero direct DB access from `frontend/`), Swagger/OpenAPI documented at `/swagger` (hidden `404` in Production), JWT secured, strict role-separated DTOs, zero price/rate leaks. |
-| **6-Agent Audit & Re-Audit** | ✅ | **100%** | **97%** | All **Critical** & fixed **High/Medium** findings verified **PASS** by **6 independent parallel re-audit subagents** on 29 Dec 2026. |
-| **External Integrations** | ⏳ | **70%** | **35%** | ✅ `2Factor.in` SMS OTP active. ⏳ Client Master sync API, live Payment Gateway order API + webhook secret, and Azure Blob/S3 private storage await company credentials. |
-| **OVERALL** | **✅** | **100%** | **92%** | **100% code-ready locally.** Only external company credentials, separate Test/Live environments, and Accounts/DPDP sign-off remain for public launch. |
+| Area | Before (29 Dec claim) | Before (1 Jan real audit) | ✅ After — Local Ready | ⏳ After — Production Ready | Waiting on |
+| --- | :---: | :---: | :---: | :---: | --- |
+| **Frontend (Next.js + React)** | 96% | 65% | ✅ **98%** | ⏳ **85%** | Payment gateway checkout, same-site domain |
+| **Backend (.NET 8 REST API)** | 97% | 70% | ✅ **98%** | ⏳ **80%** | Gateway adapter, Client Master, cloud storage |
+| **Database (PostgreSQL)** | 94% | 75% | ✅ **95%** | ⏳ **70%** | Separate Test/Live DB, migrations applied, backups |
+| **REST API & Swagger/OpenAPI** | 95% | 70% | ✅ **100%** | ✅ **95%** | — |
+| **Security (client requirements)** | 97% | 55% | ✅ **98%** | ⏳ **85%** | Key rotation, storage bucket, Live secrets |
+| **External Integrations** | 35% | 20% | ✅ **90%** (code ready) | ⏳ **30%** | Company credentials and documents |
+| **OVERALL** | **92%** | **~60%** | ✅ **97%** | ⏳ **75%** | Company items in section 5 |
+
+| Findings (144 total) | Found | ✅ Fixed in code | ⏳ Pending for production (company / infra) | Remaining (low risk) |
+| --- | :---: | :---: | :---: | :---: |
+| Critical | 1 | ✅ 1 | 0 | 0 |
+| High | 21 | ✅ 17 | ⏳ 4 | 0 |
+| Medium | 46 | ✅ 44 | ⏳ 2 | 0 |
+| Low | 48 | ✅ 44 | 0 | 4 |
+| Info | 28 | ✅ 26 | 0 | 2 |
+| **Total** | **144** | ✅ **132** | ⏳ **6** | **6** |
+
+| Verification | Result |
+| --- | :---: |
+| Backend Release build | ✅ 0 warnings, 0 errors |
+| Frontend TypeScript (`tsc --noEmit`) | ✅ 0 errors |
+| Frontend ESLint | ✅ 0 errors |
+| Frontend production build | ✅ Passed |
+| EF Core model vs migrations | ✅ No pending changes |
+| .NET vulnerable packages | ✅ None |
+| npm audit (production) | ✅ 0 vulnerabilities |
+| Material catalogue, prices and photos | ✅ Unchanged (no diff) |
+| Secrets in git | ✅ None |
 
 ---
 
-## 2. Fixes Applied & Verified (6-Agent Re-Audit — 29 Dec 2026)
+## 2. Client Requirements — Before vs After
 
-### A. Backend Auth, Concurrency, SQL & Payments
-| Fix | Status | Evidence |
-| --- | :---: | --- |
-| **Quoted PascalCase raw SQL (fixed `500` on placing material orders)** | ✅ | `LabController.cs:147,166,205,236,290` — `"Id"`, `"Stock"`, `"IsActive"` |
-| **Atomic OTP attempt counter & consumption** | ✅ | `AuthController.cs:174-190` — `ExecuteUpdateAsync` prevents >5 concurrent guesses & replay |
-| **Atomic refresh-token rotation** | ✅ | `AuthController.cs:220-224` — `ExecuteUpdateAsync` guarded by `!t.IsRevoked` |
-| **Auth DTO `[MaxLength]` & optional payment `Method`** | ✅ | `Dtos.cs:8-20,380-383` — prevents oversized inputs & preserves selected payment method |
-| **Test order cancel transaction + row lock + exact CSV token match** | ✅ | `LabController.cs:198-199,235-249` — fixes substring false-block (`MT-2013` vs `MT-20130`) |
-| **Deadlock-safe stock decrement ordering** | ✅ | `LabController.cs:143` — sorted by `MaterialId` |
-| **Sample rejection vs. payment webhook race** | ✅ | `OutlabController.cs:89-109` — locks `test_orders` (`FOR UPDATE`), blocks rejection on pending `"Created"` payment |
-| **Webhook row lock + total re-verification** | ✅ | `PaymentsAndReportsController.cs:77-105` — locks `payments` (`FOR UPDATE`), verifies `currentTotal == payment.Amount` (`409 Conflict`), preserves `payment.Method` |
-| **Invoice recalculation state snapshot** | ✅ | `OutlabController.cs:285-289` — uses `inv.SellerState` instead of live `AppSettings` |
-| **Materials CSV import (8-col & 7-col support)** | ✅ | `AdminController.cs:193-235` — accepts both leading `Material code` (8 cols) and legacy 7 cols |
-| **Test CSV import route alignment** | ✅ | `store.tsx:541-546` → `POST /api/admin/tests/import` with `outlabId` form field |
+### A. Tech stack and REST API
 
-### B. Frontend Security, Session, UX & Assets
-| Fix | Status | Evidence |
-| --- | :---: | --- |
-| **Silent single-flight JWT refresh + 30s timeout** | ✅ | `api.ts:14-185` — saves `refreshToken`, single-flight `refreshPromise` on `401`, one-shot retry, clears both tokens on logout/failure |
-| **HSTS & security headers** | ✅ | `next.config.ts:4-8` — `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` |
-| **Clean user-facing toast wording** | ✅ | `store.tsx` — zero `"database"` or `"saved to DB"` strings anywhere in `frontend/src/` |
-| **Optimistic `reportFiles` race fixed** | ✅ | `store.tsx:761-764` — caches uploaded file **only** after server POST succeeds |
-| **Exact 10 wireframe categories (no `branding` category)** | ✅ | `constants.ts:14-25`, `VMartSeeder.cs`, `LoginView.tsx` (`5×2` grid), Neon `categories` table (`10` rows) |
-| **54 active AVMLabs SKU photos + 22 legacy (76 total)** | ✅ | `materialPhotos.ts` + `public/materials/` — 0 missing, 0 duplicate keys, 0 zero-byte |
-| **Photo Viewer `Escape` key isolation** | ✅ | `SharedUI.tsx:126-135` — capture-phase `stopImmediatePropagation()` keeps underlying `Modal` open |
-| **Non-clickable KPI arrow cleanup** | ✅ | `SharedUI.tsx:478,501-509` — `ArrowUpRight` renders only when `isClickable` is `true` |
-| **Admin Logo tab & Low-stock empty state** | ✅ | `AdminPortal.tsx:356-361,1559-1605` — `"Logo"` heading, accurate hex swatches, clean data-URI label, `"All active materials are in stock."` |
-| **Order Detail Modal mobile polish** | ✅ | `OrderDetailModal.tsx:58,75,92-94,113-123` — `min-w-0`, `flex-wrap`, `shrink-0 tabular-nums`, `min-h-[38px]` report button |
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Next.js + React frontend | ✅ | ✅ |
+| .NET REST API | ✅ | ✅ |
+| PostgreSQL | ✅ | ✅ |
+| Website works only through the API | ❌ Invoices, reports, patient CSV, photos, logo and KPIs made in browser | ✅ All through the API |
+| Swagger/OpenAPI for mobile app | ❌ Dev only, no export | ✅ `backend/docs/openapi.json` (92 paths), full XML docs |
+| Paging for lists | ❌ | ✅ `page` / `pageSize` + `X-Total-Count` |
+| Status codes | ❌ 200 / 400 only | ✅ 201 create, 409 conflict, 429 rate limit |
 
-### C. Remaining Low-Priority Polish & Future Enhancements (Non-Blocking)
-- **Backend:**
-  - Sort restock lines by `MaterialId` in `CancelMaterialOrder` (`LabController.cs:202`).
-  - Use `ExecuteUpdateAsync` for bulk revocations in `SendOtp`, `Refresh` reuse-detection, and `Logout`.
-  - Add per-account lockout & hourly/daily SMS caps on `otp/send` to limit SMS pumping.
-  - Validate `SMS_API_KEY` at startup; replace `SimpleInvoicePdfService` 22-line cap with multi-page PDF library.
-  - Unify GST slab lists across materials & tests; align per-line vs. aggregate rounding policy.
-- **Frontend:**
-  - Add `Active / Hidden / All` status filter on Admin → Materials to restore hidden items from UI.
-  - Wire Admin material photo & logo uploads to backend storage endpoints once Azure Blob/S3 is configured.
-  - Fetch persisted Lab sample reports via signed API URL (`*/report-link`) instead of in-memory cache.
-  - Add empty-state messages on remaining Admin/Lab tables, await `payOrders` / Admin modal saves before closing, and remove unused `photoModal` dead code in `LabPortal.tsx`.
-  - Add `Content-Security-Policy` in `next.config.ts` tailored to final production API/CDN origins.
-  - Optional: move `refreshToken` from `sessionStorage` to `HttpOnly; Secure; SameSite=Strict` cookie.
+### B. Login: user ID + password + OTP
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Password AND OTP both required | ❌ Either one gave access | ✅ Password → ticket → OTP → tokens |
+| Lab/Outlab users can set a password | ❌ Random unknown password | ✅ Admin invite link + set password page |
+| Forgot / reset / change password | ❌ | ✅ OTP-verified |
+| Password policy | ❌ | ✅ 12+ chars, common-password block, BCrypt 12 |
+| Account lockout | ❌ | ✅ Exponential lockout per account |
+| OTP daily cap | ❌ | ✅ 5/hour, 10/day |
+| No user enumeration | ❌ | ✅ One generic message |
+| Session security | ❌ Refresh token readable by scripts | ✅ HttpOnly cookie, 15-min access token, logout revokes all |
+| First Admin account | ❌ No process | ✅ One-time audited `bootstrap-admin` command |
+
+### C. Rate limiting
+
+| Endpoint group | Before | After |
+| --- | :---: | :---: |
+| Fake IP bypass (`X-Forwarded-For`) | ❌ Any client | ✅ Only the trusted proxy hop |
+| Login / OTP | ❌ Per IP only | ✅ Per IP + per account |
+| Payments | ❌ Global only | ✅ 10/min per user |
+| Uploads / imports | ❌ Global only | ✅ 20/min per user |
+| Exports / PDFs / phone reveal | ❌ Global only | ✅ 5/min per user |
+| Payment webhook | ❌ Global only | ✅ Dedicated policy |
+| Double-click orders | ❌ | ✅ Buttons locked while sending |
+
+### D. Admin
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Materials with photos (up to 5) | ❌ Photos lost on refresh | ✅ Server upload, re-encoded, metadata removed |
+| GST 0 / 5 / 18 / 40% | ❌ 0/5/12/18/28 | ✅ 0/5/18/40 in API and UI |
+| HSN validation | ❌ | ✅ 4/6/8 digits |
+| Low stock under 20 | ❌ Under 10 | ✅ Under 20 |
+| Labs with credit limits + GSTIN | ❌ No GSTIN check | ✅ GSTIN format + checksum + state code |
+| Onboard Outlabs with tests and prices | ❌ Price 0 / below cost allowed | ✅ Price > 0, below-cost confirmation, margin shown |
+| Outlab documents and bank details | ❌ | ✅ Agreement / NABL / CAP upload, bank details encrypted |
+| Manage material orders | ❌ Unpaid orders could be shipped | ✅ Blocked until paid; Admin cancel with reason |
+| View test/service orders | ❌ No invoice / report / payment | ✅ Invoice, report, payment status, record payment |
+| Record offline payment | ❌ Materials only, no reference | ✅ Materials + tests, amount + reference + date |
+| Overview KPIs | ❌ Browser-computed, wrong totals | ✅ Server KPIs, settlements tracked |
+| Logo | ❌ Lost on refresh | ✅ Saved on server |
+| Audit log screen | ❌ | ✅ Filter + paging |
+
+### E. Lab
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Order materials and tests/services | ✅ | ✅ |
+| Pay on credit (limit > 0, within limit) | ❌ Pay-now bypass gave unlimited credit | ✅ Enforced in API and UI |
+| Pay online | ❌ Stub | ✅ API ready · ⏳ gateway checkout (company) |
+| View material and test orders separately | ✅ | ✅ |
+| Download GST invoices | ❌ Browser-made PDF | ✅ Server PDF |
+| Download reports | ❌ Fake PDF, never the real report | ✅ Real file, single-use 5-minute link |
+| Order again | ⚠️ Client-side | ✅ Server reorder with stock cap |
+| Credit notes | ❌ | ✅ List + PDF |
+| Report-ready notification | ❌ | ✅ In-app notifications |
+
+### F. Outlab
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| View and add own tests and rates | ✅ | ✅ Changes go to Admin review |
+| Download order list with patient details | ❌ Browser CSV, not logged | ✅ Server CSV, every sample ID logged |
+| Update status of each sample | ❌ Steps could be skipped | ✅ Next step only |
+| Upload report for each sample | ❌ No status check, old file deleted first | ✅ After Received only, versions kept |
+| Reject sample with reason | ❌ Blocked on paid orders | ✅ Allowed; credit note issued |
+| Patient mobile privacy | ❌ Always shown | ✅ Masked after report; logged reveal |
+
+### G. Integrations
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Client Master login for B2B clients | ❌ Stub | ✅ Sync service ready · ⏳ API details (company) |
+| Payment confirmed gateway → API | ❌ Stub, custom signature | ✅ Raw-body HMAC, INR + amount check, idempotent · ⏳ gateway name (company) |
+| GST invoice PDF, CGST+SGST or IGST | ❌ Random numbers, editable, 22-line limit | ✅ Sequential per financial year, never edited, multi-page, state codes |
+| GST on both orders | ✅ | ✅ |
+
+### H. Security requirements
+
+| Requirement | Before | After |
+| --- | :---: | :---: |
+| Permissions checked in API every request | ✅ | ✅ |
+| Lab sees only own orders; Outlab only its samples | ✅ | ✅ Also hides unpaid pay-now samples |
+| Labs don't see Outlab rates; Outlabs don't see lab prices | ✅ | ✅ |
+| Reports in private storage with expiring links | ❌ Temporary disk, reusable link | ✅ Encrypted files, single-use link · ⏳ storage bucket (company) |
+| Log of who viewed/downloaded patient data | ❌ Counts only | ✅ Every sample/order ID, before/after values |
+| Encrypted data | ❌ Plain text | ✅ Files AES-256-GCM; patient name, mobile, doctor, reference encrypted |
+| Secure headers | ❌ No CSP | ✅ Nonce CSP, HSTS 1 year, Permissions-Policy |
+| Regular backups | ❌ | ⏳ Company hosting |
+| Separate Test and Live | ❌ | ⏳ Company hosting |
 
 ---
 
-## 3. External Production Items (Required Before Public Launch)
-1. **Client Master sync API** — URL + auth credentials (`ClientMasterSyncService` placeholder ready).
-2. **Live Payment Gateway** — Razorpay/PayU order creation keys + webhook signing secret (`PaymentGateway__WebhookSecret`).
-3. **Private Cloud Storage** — Azure Blob Storage / AWS S3 bucket credentials for reports & photos.
-4. **Separate Test vs. Live Environments** — separate Neon branches, secrets, and `ASPNETCORE_ENVIRONMENT=Production`.
-5. **Business & Compliance Sign-Off** — Accounts confirmation of GSTIN, HSN codes, GST slabs (`5%`/`18%`), seller address, DPDP Act legal review, and Outlab agreements/NABL/bank details.
+## 3. Fixes Applied & Verified
+
+| # | Fix | Status | Commit |
+| --- | --- | :---: | --- |
+| 1 | Two-step login, lockout, OTP caps, rate-limit policies, config guards | ✅ | `1136e12` |
+| 2 | Pay-now enforcement, GST 0/5/18/40, sequential invoices, credit notes, webhook | ✅ | `69c7b9f` |
+| 3 | Encrypted storage, PII encryption, detailed audit log, Client Master, invites, logo | ✅ | `fdccf68` |
+| 4 | Single-use report links, report versions, lab notifications, strict sample steps, outlab review | ✅ | `0843d1c` |
+| 5 | Configuration names for storage, data keys, report links, Client Master | ✅ | `4d59905` |
+| 6 | OpenAPI document for the mobile team | ✅ | `4d87dec` |
+| 7 | Frontend core: two-step login UI, password pages, API-only files, CSP | ✅ | `e0a1974` |
+| 8 | Patient field encryption, full API docs, stock versioning, foreign keys, admin cancel, reorder, image re-encode, 409s, phone reveal, refresh cookie | ✅ | `4fab388` |
+| 9 | Admin, Lab and Outlab portals on the server API; refresh cookie; cancel; reorder; phone reveal | ✅ | `3900cb3` |
+| 10 | Refresh cookie setting in Render config | ✅ | `b07837e` |
+
+### Database migrations (ready, to apply on each database)
+
+| Migration | Purpose | Status |
+| --- | --- | :---: |
+| `20270101060009_AuthMfaLockoutHardening` | MFA tickets, lockout, password setup | ✅ Ready |
+| `20270101063114_MoneyLogicGstInvoicing` | Payment mode, invoices, credit notes, number series | ✅ Ready |
+| `20270101081000_PatientDataStorageAudit` | Report versions, audit detail, documents, notifications | ✅ Ready |
+| `20270101101204_FinalHardeningForeignKeys` | Foreign keys, cancel note | ✅ Ready |
 
 ---
 
-## 4. Complete Folder Structure
+## 4. Remaining Low-Risk Items (Non-Blocking)
+
+| Item | Status |
+| --- | :---: |
+| Migration file dates are in 2027 (cosmetic) | ⚪ Open |
+| Local `frontend/.env.local` still has unused demo variables | ⚪ Open |
+| Admin and Lab portal files still large (partly split) | ⚪ Open |
+| API version prefix (`/api/v1`) | ⚪ Open |
+| Plan move to .NET 10 LTS (.NET 8 support ends 10 Nov 2026) | ⚪ Open |
+| Outlab search by patient name covers newest 5,000 samples | ⚪ Open |
+
+---
+
+## 5. Pending for Production — From the Company (AVMLabs)
+
+| # | Item needed from the company | Unlocks | Status |
+| --- | --- | --- | :---: |
+| 1 | Payment gateway name, test + live keys, webhook secret, webhook documents | Online "Pay now" and checkout | ⏳ Pending |
+| 2 | Client Master API address, access key and field list | Existing B2B clients log in | ⏳ Pending |
+| 3 | Cloud storage account (AWS S3 or Azure Blob) | Reports and photos kept across deploys | ⏳ Pending |
+| 4 | Separate Test and Live database, with backups and point-in-time recovery | No real patient data in Test | ⏳ Pending |
+| 5 | Rotate current database password and SMS key | Safe Live secrets | ⏳ Pending |
+| 6 | Seller name, address, GSTIN and state | Valid GST invoices in Live | ⏳ Pending |
+| 7 | Accounts sign-off: GST on tests (18%, SAC 999312), HSN/GST per material, invoice number format | Invoice compliance | ⏳ Pending |
+| 8 | Rule for rejected samples on paid orders (refund or credit balance) | Using lab credit balance | ⏳ Pending |
+| 9 | SMS template DLT approval | OTP delivery in Live | ⏳ Pending |
+| 10 | Domain names for frontend and API on the same site | Refresh cookie and sign-in after reload | ⏳ Pending |
+| 11 | DPDP Act legal review (consent text, report and log retention) | Patient data compliance | ⏳ Pending |
+| 12 | Outlab agreements, NABL/CAP certificates, bank details | Outlab onboarding | ⏳ Pending |
+
+## 6. Production Go-Live Steps (after section 5)
+
+| Step | Action | Status |
+| --- | --- | :---: |
+| 1 | Create Test and Live databases; set all environment values in Render and Vercel | ⏳ Pending |
+| 2 | Apply the 4 migrations on each database | ⏳ Pending |
+| 3 | Run `encrypt-pii` once on each database | ⏳ Pending |
+| 4 | Validate the new foreign keys after orphan check | ⏳ Pending |
+| 5 | Create the first Admin with `bootstrap-admin` | ⏳ Pending |
+| 6 | Enter seller details in Admin settings | ⏳ Pending |
+| 7 | Connect the payment gateway adapter and test in gateway test mode | ⏳ Pending |
+| 8 | Run Client Master sync and send invites | ⏳ Pending |
+| 9 | Test every flow on Test (3 logins, orders, payment, reports, invoices) | ⏳ Pending |
+| 10 | Go live | ⏳ Pending |
+
+---
+
+## 7. Complete Folder Structure
 
 ```text
 vmart/
 ├── VMART_AUDIT_REPORT.md                        # This audit & status report
-├── frontend/                                    # Next.js 16.5.3 + React (TypeScript, Turbopack)
-│   ├── next.config.ts                           # HSTS + security headers + remotePatterns
-│   ├── public/
-│   │   ├── vsoft-logo.png                       # Official AVMLabs logo
-│   │   ├── favicon.png                          # Cropped AVM badge icon
-│   │   ├── cursors/default.svg                  # Filter-free lightweight UX Pilot delta cursor
-│   │   └── materials/                           # 76 verified files (54 real M0038–M0103 + 22 legacy m1–m22)
+├── frontend/                                    # Next.js 16.5.3 + React 19 (TypeScript)
+│   ├── next.config.ts                           # Security headers, HTTPS API check
+│   ├── public/                                  # Logo, icons, material photos (unchanged)
 │   └── src/
-│       ├── app/                                 # globals.css, layout.tsx, page.tsx
-│       ├── components/                          # AppHeader, LoginView, OrderDetailModal, SharedUI, admin/, lab/, outlab/
-│       ├── lib/                                 # api.ts, constants.ts, format.ts, materialPhotos.ts, store.tsx
-│       └── types/vmart.ts                       # Shared TypeScript interfaces
-└── backend/                                     # .NET 8.0 Web API Solution
-    ├── Dockerfile / render.yaml / PRODUCTION_CHECKLIST.md
-    ├── VMart.Core/                              # Entities (17 tables), DTOs, Interfaces
-    ├── VMart.Infrastructure/                    # EF Core DbContext, Seeder, Services, TaxAndCsvHelpers
-    └── VMart.Api/                               # Program.cs, appsettings*.json, 5 Controllers
+│       ├── proxy.ts                             # Per-request nonce CSP
+│       ├── app/                                 # layout, page, setup-password
+│       ├── components/
+│       │   ├── admin/                           # AdminPortal + Overview, Brand, AuditLog, forms and modals
+│       │   ├── lab/                             # LabPortal, PayOrdersModal, CreditNotesSection, helpers
+│       │   ├── outlab/                          # OutlabPortal, SampleControls
+│       │   └── AppHeader, LoginView, OrderDetailModal, SharedUI
+│       ├── lib/                                 # api, store, files, mappers, format, constants, materialPhotos
+│       └── types/vmart.ts
+└── backend/                                     # .NET 8.0 Web API solution
+    ├── Dockerfile / .dockerignore / render.yaml / PRODUCTION_CHECKLIST.md
+    ├── docs/openapi.json                        # OpenAPI document for the mobile app
+    ├── VMart.Core/                              # Entities, DTOs, GST states, validation rules
+    ├── VMart.Infrastructure/                    # DbContext, migrations, billing, payments, storage, Client Master, encryption
+    └── VMart.Api/                               # Program.cs, 5 controllers, rate limits, CLI commands
 ```
