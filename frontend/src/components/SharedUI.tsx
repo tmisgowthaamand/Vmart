@@ -59,14 +59,14 @@ export function BrandLogo({ className = "" }: { className?: string }) {
   const { logoUrl } = useVMart();
   return (
     <span
-      className={`inline-flex h-[60px] items-center justify-center rounded-lg bg-white p-0.5 sm:h-[76px] ${className}`}
+      className={`inline-flex h-10 items-center justify-center rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 sm:h-11 ${className}`}
     >
       {logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={logoUrl}
-          alt="AVMLabs — Wellness Laboratory"
-          className="block max-h-[58px] max-w-[210px] object-contain sm:max-h-[74px] sm:max-w-[260px]"
+          alt="AVMLabs VSoft"
+          className="block max-h-[30px] max-w-[155px] object-contain sm:max-h-[34px] sm:max-w-[170px]"
         />
       ) : (
         <span className="font-[var(--font-display)] text-sm font-bold text-[var(--ink)]">
@@ -429,7 +429,7 @@ export function TubeRack({
         type="button"
         aria-label="Scroll categories left"
         onClick={() => nudge(-260)}
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#352999] hover:text-[#352999] cursor-pointer"
       >
         <span aria-hidden="true" className="text-lg leading-none">‹</span>
       </button>
@@ -451,13 +451,13 @@ export function TubeRack({
                 aria-pressed={active}
                 className={`flex w-[112px] shrink-0 flex-col items-center gap-2 rounded-xl border px-2.5 py-3 text-center text-[12px] leading-tight transition-colors cursor-pointer sm:w-[120px] ${
                   active
-                    ? "border-[#1E3A6D] bg-[#EEF2FA] font-semibold text-[#1E3A6D]"
-                    : "border-[#E5E7EC] bg-white font-medium text-[#0C1B42] hover:border-[#1E3A6D] hover:bg-[#FAFAF8]"
+                    ? "border-[#352999] bg-[#EEF2FA] font-semibold text-[#352999]"
+                    : "border-[#E5E7EC] bg-white font-medium text-[#0C1B42] hover:border-[#352999] hover:bg-[#FAFAF8]"
                 }`}
               >
                 <span
                   className={`grid h-10 w-10 place-items-center rounded-lg ${
-                    active ? "text-[#1E3A6D]" : "text-[#4F5870]"
+                    active ? "text-[#352999]" : "text-[#4F5870]"
                   }`}
                 >
                   {iconNode}
@@ -473,7 +473,7 @@ export function TubeRack({
         type="button"
         aria-label="Scroll categories right"
         onClick={() => nudge(260)}
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#1E3A6D] hover:text-[#1E3A6D] cursor-pointer"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EC] bg-white text-[#0C1B42] transition-colors hover:border-[#352999] hover:text-[#352999] cursor-pointer"
       >
         <span aria-hidden="true" className="text-lg leading-none">›</span>
       </button>

@@ -91,7 +91,7 @@ function CsvImportForm({ target, onClose }: { target: CsvImportTarget; onClose: 
       <button
         type="button"
         onClick={() => void downloadCsvTemplate(target.kind === "mat" ? "materials" : "tests")}
-        className="justify-self-start text-sm font-semibold text-[#1E3A6D] underline underline-offset-2 cursor-pointer"
+        className="justify-self-start text-sm font-semibold text-[#352999] underline underline-offset-2 cursor-pointer"
       >
         Download the CSV template
       </button>

@@ -80,7 +80,7 @@ export function BrandScreen() {
         <div className="flex flex-col gap-3.5 rounded-xl border border-[#E5E7EC] bg-white p-5 sm:p-6">
           <h2 className="text-[18px] font-bold tracking-[-0.015em] text-[#0C1B42]">Brand colours</h2>
           <div className="flex items-center gap-3.5">
-            {["#1E3A6D", "#BA8835"].map((c) => (
+            {["#352999", "#BA8835"].map((c) => (
               <div key={c} className="flex flex-col items-center gap-1.5">
                 <span className="h-[72px] w-[72px] rounded-[10px] border border-[#E5E7EC]" style={{ backgroundColor: c }} />
                 <span className="text-[11px] font-semibold tabular-nums text-[#5F6678]">{c}</span>

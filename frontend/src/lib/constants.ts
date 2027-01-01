@@ -1,6 +1,6 @@
 import { Category, UserRole } from "@/types/vmart";
 
-export const VSOFT_LOGO_URL = "https://vsoft-cra.avmlabs.com/logos/avmlabs-logo.svg";
+export const VSOFT_LOGO_URL = "/vsoft-logo.png";
 
 /**
  * Display defaults only. Invoices, GSTIN and tax split come from the server

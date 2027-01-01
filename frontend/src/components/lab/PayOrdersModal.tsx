@@ -23,7 +23,7 @@ interface ActivePayment {
 }
 
 const primaryBtn =
-  "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#162C54] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
+  "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#352999] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2B217D] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
 const secondaryBtn =
   "min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
 

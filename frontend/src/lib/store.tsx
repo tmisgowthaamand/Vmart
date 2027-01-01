@@ -524,7 +524,7 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
   const applySettings = useCallback((next: PublicSettings | null) => {
     if (!next) return;
     setSettings(next);
-    const safe = !/vsoft[-_]logo\.png/i.test(next.logoUrl) ? sanitizeLogoUrl(next.logoUrl) : null;
+    const safe = sanitizeLogoUrl(next.logoUrl);
     setLogoUrlState(safe || VSOFT_LOGO_URL);
   }, []);
 

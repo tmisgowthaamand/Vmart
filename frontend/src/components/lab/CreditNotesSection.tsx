@@ -97,7 +97,7 @@ export function CreditNotesSection() {
                     onClick={() => download(n.id)}
                     disabled={downloading === n.id}
                     style={btnStyle}
-                    className="inline-flex items-center gap-1.5 bg-white hover:border-[#1E3A6D] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 bg-white hover:border-[#352999] disabled:opacity-60 cursor-pointer"
                   >
                     {downloading === n.id && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                     Credit note PDF

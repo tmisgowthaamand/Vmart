@@ -93,7 +93,7 @@ function LabForm({
   return (
     <form onSubmit={(e) => void submit(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {fromClientMaster && (
-        <p className="rounded-lg border border-[#C6D3EE] bg-[#EEF2FA] px-3 py-2 text-[13px] text-[#1E3A6D] sm:col-span-2">
+        <p className="rounded-lg border border-[#C6D3EE] bg-[#EEF2FA] px-3 py-2 text-[13px] text-[#352999] sm:col-span-2">
           Name, city, state and GSTIN come from the AVMLabs Client Master and cannot be changed here.
         </p>
       )}

@@ -123,7 +123,7 @@ type Method = "password" | "otp";
 
 const INPUT_CLASS = `h-[42px] w-full min-w-0 rounded-[8px] border border-[#7F8BA3] bg-white pl-10 pr-4 text-[14px] text-[#0C1B42] placeholder:text-[#6B7287] transition xl:h-[44px] ${FOCUS_RING}`;
 const OTP_CLASS = `h-[42px] w-full rounded-[8px] border border-[#7F8BA3] bg-white px-4 text-[16px] font-semibold tracking-[0.25em] text-[#0C1B42] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#6B7287] transition xl:h-[44px] ${FOCUS_RING}`;
-const LINK_CLASS = `rounded text-[12.5px] font-medium text-[#1E3A6D] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline ${FOCUS_RING}`;
+const LINK_CLASS = `rounded text-[12.5px] font-medium text-[#352999] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline ${FOCUS_RING}`;
 
 function useCountdown() {
   const [left, setLeft] = useState(0);
@@ -428,12 +428,12 @@ export function LoginView() {
         {/* LEFT COLUMN: Brand, headline, subtitle, 10 informational tiles */}
         <section className="order-2 flex w-full min-w-0 flex-1 flex-col justify-center border-t border-[#EEF0F3] bg-[#FEFDFD] px-5 py-8 sm:px-10 lg:order-1 lg:basis-[600px] lg:border-t-0 lg:px-[44px] lg:py-3 xl:px-[56px] xl:py-4">
           <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3.5 lg:mx-0 lg:gap-3 xl:gap-3.5">
-            <div className="hidden lg:block lg:mb-4 xl:mb-5">
+            <div className="hidden lg:block">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={VSOFT_LOGO_URL}
                 alt="AVM Labs — Wellness Laboratory"
-                className="h-auto w-[152px] object-contain xl:w-[168px]"
+                className="h-auto w-[112px] object-contain xl:w-[128px]"
               />
             </div>
 
@@ -460,7 +460,7 @@ export function LoginView() {
                   key={tile.label}
                   className="flex min-h-[78px] flex-col items-center justify-center gap-1.5 rounded-[8px] border border-[#E8EAF0] bg-white px-2 py-2 text-center lg:min-h-[74px] xl:min-h-[82px]"
                 >
-                  <span aria-hidden="true" className={tile.tone === "navy" ? "text-[#1E3A6D]" : "text-[#BA8835]"}>
+                  <span aria-hidden="true" className={tile.tone === "navy" ? "text-[#352999]" : "text-[#BA8835]"}>
                     {tile.icon}
                   </span>
                   <span className="text-[11px] font-medium leading-[1.25] text-[#0C1B42] xl:text-[11.5px]">{tile.label}</span>
@@ -493,7 +493,7 @@ export function LoginView() {
                 <img
                   src={VSOFT_LOGO_URL}
                   alt="AVM Labs — Wellness Laboratory"
-                  style={{ width: 152, maxWidth: "100%", height: "auto" }}
+                  style={{ width: 132, maxWidth: "100%", height: "auto" }}
                   className="block object-contain"
                 />
               </div>
@@ -519,7 +519,7 @@ export function LoginView() {
                         disabled={locked}
                         onClick={() => selectRole(item.key)}
                         className={`flex h-[38px] w-full min-w-0 items-center justify-center gap-1 rounded-[6px] px-1 text-[12px] font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-2 sm:text-[13px] xl:h-[40px] xl:text-[13.5px] ${FOCUS_RING} ${
-                          selected ? "bg-[#1E3A6D] text-white shadow-xs" : "bg-transparent text-[#0C1B42] hover:bg-white/70"
+                          selected ? "bg-[#352999] text-white shadow-xs" : "bg-transparent text-[#0C1B42] hover:bg-white/70"
                         }`}
                       >
                         {item.icon}
@@ -646,7 +646,7 @@ export function LoginView() {
               )}
 
               {infoMsg && (
-                <p role="status" className="rounded-[8px] border border-[#1E3A6D]/20 bg-[#F1F2F6] px-3 py-2 text-[12.5px] font-medium text-[#0C1B42]">
+                <p role="status" className="rounded-[8px] border border-[#352999]/20 bg-[#F1F2F6] px-3 py-2 text-[12.5px] font-medium text-[#0C1B42]">
                   {infoMsg}
                 </p>
               )}
@@ -660,7 +660,7 @@ export function LoginView() {
               <button
                 type="submit"
                 disabled={loading}
-                className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#1E3A6D] px-5 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-[#162C54] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer xl:h-[48px] xl:text-[15px] ${FOCUS_RING}`}
+                className={`flex h-[44px] w-full items-center justify-center gap-2 rounded-[8px] bg-[#352999] px-5 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-[#2B217D] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer xl:h-[48px] xl:text-[15px] ${FOCUS_RING}`}
               >
                 <span>{submitLabel}</span>
                 {!loading && <ArrowRight className="h-[17px] w-[17px]" />}
@@ -671,7 +671,7 @@ export function LoginView() {
                   type="button"
                   disabled={loading || requestCooldown > 0}
                   onClick={() => void handleOtpSignIn()}
-                  className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#1E3A6D] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
+                  className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#352999] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
                 >
                   <Smartphone aria-hidden="true" className="h-[16px] w-[16px]" />
                   <span>{requestCooldown > 0 ? `Sign in with SMS OTP (wait ${requestCooldown}s)` : "Sign in with SMS OTP"}</span>
@@ -683,7 +683,7 @@ export function LoginView() {
                   type="button"
                   disabled={loading}
                   onClick={() => goToLogin()}
-                  className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#1E3A6D] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
+                  className={`flex h-[40px] w-full items-center justify-center gap-2 rounded-[8px] border border-[#352999] bg-white px-4 text-[14px] font-semibold text-[#0C1B42] transition hover:bg-[#F1F2F6] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer xl:h-[42px] xl:text-[14.5px] ${FOCUS_RING}`}
                 >
                   <ArrowLeft className="h-[16px] w-[16px]" />
                   <span>{step === "otp" && method === "otp" ? "Back / change User ID" : "Back to sign in"}</span>
@@ -695,7 +695,7 @@ export function LoginView() {
                 <button
                   type="button"
                   onClick={() => handleInfoLink("Account access")}
-                  className={`rounded font-semibold text-[#1E3A6D] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
+                  className={`rounded font-semibold text-[#352999] underline underline-offset-2 hover:text-[#BA8835] cursor-pointer ${FOCUS_RING}`}
                 >
                   Contact AVMLabs
                 </button>
