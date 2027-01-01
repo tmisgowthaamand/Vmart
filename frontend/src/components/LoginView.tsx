@@ -222,7 +222,7 @@ export function LoginView() {
         <section className="order-2 flex w-full min-w-0 flex-1 flex-col justify-center border-t border-[#EEF0F3] bg-[#FEFDFD] px-5 py-8 sm:px-10 lg:order-1 lg:basis-[600px] lg:border-t-0 lg:px-[44px] lg:py-3 xl:px-[56px] xl:py-4">
           <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3.5 lg:mx-0 lg:gap-3 xl:gap-3.5">
             {/* AVM Labs logo (desktop left column; mobile shows it centered above Welcome Back!) */}
-            <div className="hidden lg:block">
+            <div className="hidden lg:block lg:mb-4 xl:mb-5">
               <img
                 src="https://vsoft-cra.avmlabs.com/logos/avmlabs-logo.svg"
                 alt="AVM Labs — Wellness Laboratory"
