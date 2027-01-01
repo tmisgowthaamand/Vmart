@@ -43,5 +43,34 @@ services:
         sync: false
       - key: PaymentGateway__KeySecret
         sync: false
+      # Private encrypted storage (BA-05): S3 or AzureBlob in Production (Render disks are not backed up by default).
+      - key: Storage__Provider
+        sync: false
       - key: Storage__PrivateRoot
         value: /var/vmart/private_storage
+      - key: Storage__S3__BucketName
+        sync: false
+      - key: Storage__S3__Region
+        sync: false
+      - key: Storage__S3__AccessKeyId
+        sync: false
+      - key: Storage__S3__SecretAccessKey
+        sync: false
+      - key: Storage__AzureBlob__ConnectionString
+        sync: false
+      - key: Storage__AzureBlob__ContainerName
+        sync: false
+      # Data encryption keys (BA-12): base64 of 32 random bytes. Set by hand and keep a copy in the vault.
+      - key: Security__PiiEncryptionKey
+        sync: false
+      - key: Security__FileEncryptionKey
+        sync: false
+      - key: Reports__LinkMinutes
+        value: "5"
+      # Client Master (BA-06): disabled until AVMLabs provides the API.
+      - key: ClientMaster__Enabled
+        value: "false"
+      - key: ClientMaster__BaseUrl
+        sync: false
+      - key: ClientMaster__ApiKey
+        sync: false
