@@ -28,7 +28,7 @@ export function FormError({ msg }: { msg?: string | null }) {
   );
 }
 
-/** Loading / sync-error banner used while role data is not loaded yet (FA-19). */
+/** Sync-error banner used only when role data fails to load (FA-19); skeletons cover normal loading. */
 export function SyncNotice({
   state,
   onRetry,
@@ -36,24 +36,18 @@ export function SyncNotice({
   state: "loading" | "error" | "ready";
   onRetry: () => void;
 }) {
-  if (state === "ready") return null;
+  if (state !== "error") return null;
   return (
     <div
       role="status"
-      className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
-        state === "error" ? "border-[#F3C5C9] bg-[#FEECEC] text-[#B3202C]" : "border-[#C6D3EE] bg-[#EEF2FA] text-[#1E3A6D]"
-      }`}
+      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F3C5C9] bg-[#FEECEC] px-4 py-3 text-sm text-[#B3202C]"
     >
       <span className="font-medium">
-        {state === "error"
-          ? "Live data could not be loaded. Lists below may be empty or out of date."
-          : "Loading live data…"}
+        Live data could not be loaded. Lists below may be empty or out of date.
       </span>
-      {state === "error" && (
-        <button type="button" onClick={onRetry} className={OUTLINE_BTN_CLS}>
-          Retry
-        </button>
-      )}
+      <button type="button" onClick={onRetry} className={OUTLINE_BTN_CLS}>
+        Retry
+      </button>
     </div>
   );
 }

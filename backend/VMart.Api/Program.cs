@@ -485,9 +485,9 @@ else
     app.UseHsts();
 }
 
-if (app.Environment.IsDevelopment() || !string.IsNullOrEmpty(config["ASPNETCORE_HTTPS_PORT"]))
-    app.UseHttpsRedirection();
 app.UseCors("VMartFrontend");
+if (!app.Environment.IsDevelopment() && !string.IsNullOrEmpty(config["ASPNETCORE_HTTPS_PORT"]))
+    app.UseHttpsRedirection();
 // Authentication runs before the rate limiter so named policies can partition by user id.
 app.UseAuthentication();
 app.UseRateLimiter();

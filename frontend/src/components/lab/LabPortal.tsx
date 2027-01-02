@@ -133,6 +133,7 @@ export function LabPortal() {
   } | null>(null);
   const [retryErr, setRetryErr] = useState("");
   const [retrying, setRetrying] = useState(false);
+  const [loadStalled, setLoadStalled] = useState(false);
 
   // BC-18: server list for "Pay all due" (unpaid, window open, no payment in progress). null = not loaded.
   const [payableDue, setPayableDue] = useState<Map<string, number> | null>(null);
@@ -164,36 +165,74 @@ export function LabPortal() {
     };
   }, [labId, orders, paymentsTick]);
 
+  // Only reveal the Retry button if initial profile sync fails or takes longer than 6 seconds.
+  useEffect(() => {
+    if (currentLab) {
+      setLoadStalled(false);
+      return;
+    }
+    const timer = setTimeout(() => setLoadStalled(true), 6000);
+    return () => clearTimeout(timer);
+  }, [currentLab]);
+
   // FL-13: first sync still running or failed.
   if (!currentLab) {
-    return (
-      <section className="mx-auto max-w-[640px] px-4 py-16 text-center">
-        {retryErr ? (
-          <>
-            <p role="alert" className="text-sm font-semibold text-[#B3202C]">
-              {retryErr}
-            </p>
-          </>
-        ) : (
-          <p className="inline-flex items-center gap-2 text-sm text-[#5F6678]">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading your lab…
+    if (retryErr || loadStalled) {
+      return (
+        <section className="mx-auto max-w-[640px] px-4 py-16 text-center">
+          <p role="alert" className="text-sm font-semibold text-[#B3202C]">
+            {retryErr || "Loading your lab is taking longer than expected."}
           </p>
-        )}
-        <div className="mt-4">
-          <button
-            type="button"
-            disabled={retrying}
-            onClick={async () => {
-              setRetrying(true);
-              const r = await refresh();
-              setRetrying(false);
-              setRetryErr(r.ok ? "" : r.error || "Your lab could not be loaded.");
-            }}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#1E3A6D] px-4 text-sm font-semibold text-[#1E3A6D] hover:bg-[#EEF2FA] disabled:opacity-60 cursor-pointer"
-          >
-            {retrying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            Retry
-          </button>
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                const r = await refresh();
+                setRetrying(false);
+                setRetryErr(r.ok ? "" : r.error || "Your lab could not be loaded.");
+              }}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#1E3A6D] px-4 text-sm font-semibold text-[#1E3A6D] hover:bg-[#EEF2FA] disabled:opacity-60 cursor-pointer"
+            >
+              {retrying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              Retry
+            </button>
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section
+        aria-busy="true"
+        aria-label="Loading your lab"
+        className="mx-auto max-w-[1320px] px-3 py-5 sm:px-6 lg:px-8"
+      >
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="h-8 w-52 animate-pulse rounded-md bg-[#E8ECF2]" />
+            <div className="mt-2.5 h-[3px] w-10 rounded-full bg-[#BA8835]/70" />
+          </div>
+          <div className="h-10 w-36 animate-pulse rounded-lg bg-[#E8ECF2]" />
+        </div>
+        <div className="mb-6 grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-9">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <div key={i} className="h-[74px] animate-pulse rounded-xl border border-[#E5E7EC] bg-white" />
+          ))}
+        </div>
+        <div className="grid gap-5 lg:grid-cols-[248px_1fr]">
+          <div className="hidden h-[360px] animate-pulse rounded-xl border border-[#E5E7EC] bg-white lg:block" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="rounded-xl border border-[#E5E7EC] bg-white p-4">
+                <div className="h-32 animate-pulse rounded-lg bg-[#F0F2F6]" />
+                <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-[#E8ECF2]" />
+                <div className="mt-2 h-3.5 w-1/2 animate-pulse rounded bg-[#F0F2F6]" />
+                <div className="mt-4 h-10 w-full animate-pulse rounded-lg bg-[#E8ECF2]" />
+              </div>
+            ))}
+          </div>
         </div>
       </section>
     );

@@ -3,14 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NAV_ITEMS, ROLES_META } from "@/lib/constants";
-import { PASSWORD_MIN_LENGTH, PASSWORD_POLICY_HINT, checkPasswordLocally } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useVMart } from "@/lib/store";
 import { useIsClient } from "@/lib/useIsClient";
 import {
   Bell,
   Building2,
-  KeyRound,
   ClipboardCheck,
   FileText,
   FlaskConical,
@@ -24,7 +22,7 @@ import {
   ShoppingCart,
   X,
 } from "lucide-react";
-import { BrandLogo, Modal } from "./SharedUI";
+import { BrandLogo } from "./SharedUI";
 
 const TAB_ICONS: Record<string, React.ReactNode> = {
   overview: <LayoutGrid size={17} strokeWidth={1.8} />,
@@ -50,7 +48,6 @@ export function AppHeader() {
     useVMart();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [pwdOpen, setPwdOpen] = useState(false);
   const mounted = useIsClient();
 
   useEffect(() => {
@@ -254,24 +251,6 @@ export function AppHeader() {
                   type="button"
                   onClick={() => {
                     setDrawerOpen(false);
-                    setPwdOpen(true);
-                  }}
-                  style={{
-                    minHeight: 46,
-                    border: "1px solid #CBD2DF",
-                    borderRadius: 8,
-                    color: "#0C1B42",
-                    fontSize: 14,
-                  }}
-                  className="inline-flex w-full items-center justify-center gap-2 font-semibold hover:bg-[#F7F8FA] cursor-pointer"
-                >
-                  <KeyRound size={16} />
-                  <span>Change password</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
                     signOut();
                   }}
                   style={{
@@ -367,25 +346,6 @@ export function AppHeader() {
               </div>
 
               {user.role === "client" && <NotificationBell />}
-
-              {/* Desktop Change password */}
-              <button
-                type="button"
-                onClick={() => setPwdOpen(true)}
-                aria-label="Change password"
-                title="Change password"
-                style={{
-                  border: "1px solid #CBD2DF",
-                  backgroundColor: "#FFFFFF",
-                  color: "#0C1B42",
-                  borderRadius: 8,
-                  minHeight: 42,
-                  minWidth: 42,
-                }}
-                className="hidden place-items-center transition hover:bg-[#F7F8FA] lg:grid cursor-pointer"
-              >
-                <KeyRound size={16} />
-              </button>
 
               {/* Desktop Sign out */}
               <button
@@ -488,7 +448,6 @@ export function AppHeader() {
         </div>
       </header>
       {drawerPortal}
-      <ChangePasswordModal open={pwdOpen} onClose={() => setPwdOpen(false)} userCode={user.userCode} />
     </>
   );
 }
@@ -602,97 +561,5 @@ function NotificationBell() {
         </div>
       )}
     </div>
-  );
-}
-
-/** POST /auth/password/change; on success the store clears the session and shows the login page. */
-function ChangePasswordModal({ open, onClose, userCode }: { open: boolean; onClose: () => void; userCode?: string }) {
-  const { changePassword } = useVMart();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const close = () => {
-    setCurrent("");
-    setNext("");
-    setConfirm("");
-    setError("");
-    onClose();
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-    if (!current) return setError("Enter your current password.");
-    const policy = checkPasswordLocally(next, userCode);
-    if (policy) return setError(policy);
-    if (next === current) return setError("The new password must be different.");
-    if (next !== confirm) return setError("The two new passwords do not match.");
-    setBusy(true);
-    setError("");
-    const res = await changePassword(current, next);
-    setBusy(false);
-    if (!res.ok) return setError(res.error || "Could not change the password.");
-    close();
-  };
-
-  const fields = [
-    { id: "cp-current", label: "Current password", value: current, set: setCurrent, auto: "current-password" },
-    { id: "cp-new", label: "New password", value: next, set: setNext, auto: "new-password" },
-    { id: "cp-confirm", label: "Confirm new password", value: confirm, set: setConfirm, auto: "new-password" },
-  ];
-
-  return (
-    <Modal open={open} onClose={close} title="Change password">
-      <form onSubmit={submit} noValidate className="grid gap-3">
-        {fields.map((f) => (
-          <label key={f.id} htmlFor={f.id} className="grid gap-1 text-sm font-semibold">
-            {f.label}
-            <input
-              id={f.id}
-              type={show ? "text" : "password"}
-              autoComplete={f.auto}
-              maxLength={128}
-              value={f.value}
-              onChange={(e) => {
-                f.set(e.target.value);
-                setError("");
-              }}
-              placeholder={f.id === "cp-new" ? `At least ${PASSWORD_MIN_LENGTH} characters` : ""}
-              className="min-h-[42px] rounded-lg border border-[var(--line-strong)] bg-white px-3 text-sm font-normal"
-            />
-          </label>
-        ))}
-        <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
-          Show passwords
-        </label>
-        <p className="text-xs text-[var(--soft)]">{PASSWORD_POLICY_HINT} You will be signed out after the change.</p>
-        {error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-[#b3202c]">
-            {error}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            onClick={close}
-            className="min-h-[42px] rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-semibold cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="min-h-[42px] rounded-lg bg-[#1E3A6D] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 cursor-pointer"
-          >
-            {busy ? "Changing..." : "Change password"}
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }

@@ -352,8 +352,8 @@ const DEFAULT_SETTINGS: PublicSettings = {
   defaultTestSacCode: "999312",
   gstSlabs: MATERIAL_GST_SLABS,
   serviceGstRates: SERVICE_GST_RATES,
-  // Until /settings loads: the stricter flow (the password form also handles a token response).
-  loginMode: "PasswordAndOtp",
+  // Default to PasswordOrOtp until /settings loads (matches appsettings.json; still switches to PasswordAndOtp if API returns it).
+  loginMode: "PasswordOrOtp",
 };
 
 const IDLE_MS = 15 * 60 * 1000;
@@ -388,7 +388,7 @@ async function fetchPublicSettings(): Promise<PublicSettings | null> {
       gstSlabs: Array.isArray(s.gstSlabs) && s.gstSlabs.length ? s.gstSlabs.map(Number) : MATERIAL_GST_SLABS,
       serviceGstRates:
         Array.isArray(s.serviceGstRates) && s.serviceGstRates.length ? s.serviceGstRates.map(Number) : SERVICE_GST_RATES,
-      loginMode: s.loginMode === "PasswordOrOtp" ? "PasswordOrOtp" : "PasswordAndOtp",
+      loginMode: s.loginMode === "PasswordAndOtp" ? "PasswordAndOtp" : "PasswordOrOtp",
     };
   } catch {
     return null;
@@ -555,58 +555,112 @@ export function VMartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart, user]);
 
-  // ---------- Role data sync ----------
+  // ---------- Role data sync (parallel + progressive streaming so dashboards render immediately) ----------
   const syncRoleDataFromApi = useCallback(
     async (role: UserRole, entityId?: string, gen = syncGenRef.current) => {
       if (role === "admin") {
-        const [matsApi, labsApi, outsApi, testsApi, moApi, toApi] = await Promise.all([
-          apiRequest<MaterialDto[]>("/admin/materials"),
-          apiRequest<LabDto[]>("/admin/labs"),
-          apiRequest<OutlabDto[]>("/admin/outlabs"),
-          apiRequest<TestAdminDto[]>("/admin/tests"),
-          apiRequest<MaterialOrderDto[]>("/admin/orders/materials"),
-          apiRequest<TestSampleAdminDto[]>("/admin/orders/tests"),
-        ]);
-        if (syncGenRef.current !== gen) return;
-        setMats((matsApi || []).map(mapMaterial));
-        setLabs((labsApi || []).map(mapLab));
-        setOuts((outsApi || []).map(mapOutlab));
-        setTests((testsApi || []).map(mapAdminTest));
-        setOrders([...(moApi || []).map(mapMaterialOrder), ...groupAdminSamples(toApi || [])]);
-        try {
-          const ov = await apiRequest<AdminOverview>("/admin/overview");
-          if (syncGenRef.current === gen && ov) {
-            setOverview({ ...ov, testsAwaitingReview: ov.testsAwaitingReview || [] });
+        let matOrders: MaterialOrder[] = [];
+        let testOrders: TestOrder[] = [];
+        let matOrdersLoaded = false;
+        let testOrdersLoaded = false;
+        const mergeAdminOrders = () => {
+          if (syncGenRef.current !== gen) return;
+          if (matOrdersLoaded || testOrdersLoaded) {
+            setOrders([...matOrders, ...testOrders]);
           }
-        } catch {
-          // KPIs are optional for the rest of the portal
-        }
+        };
+
+        const overviewTask = apiRequest<AdminOverview>("/admin/overview")
+          .then((ov) => {
+            if (syncGenRef.current === gen && ov) {
+              setOverview({ ...ov, testsAwaitingReview: ov.testsAwaitingReview || [] });
+            }
+          })
+          .catch(() => {
+            // KPIs are optional for the rest of the portal
+          });
+
+        const matsTask = apiRequest<MaterialDto[]>("/admin/materials").then((matsApi) => {
+          if (syncGenRef.current === gen) setMats((matsApi || []).map(mapMaterial));
+        });
+        const labsTask = apiRequest<LabDto[]>("/admin/labs").then((labsApi) => {
+          if (syncGenRef.current === gen) setLabs((labsApi || []).map(mapLab));
+        });
+        const outsTask = apiRequest<OutlabDto[]>("/admin/outlabs").then((outsApi) => {
+          if (syncGenRef.current === gen) setOuts((outsApi || []).map(mapOutlab));
+        });
+        const testsTask = apiRequest<TestAdminDto[]>("/admin/tests").then((testsApi) => {
+          if (syncGenRef.current === gen) setTests((testsApi || []).map(mapAdminTest));
+        });
+        const moTask = apiRequest<MaterialOrderDto[]>("/admin/orders/materials").then((moApi) => {
+          matOrders = (moApi || []).map(mapMaterialOrder);
+          matOrdersLoaded = true;
+          mergeAdminOrders();
+        });
+        const toTask = apiRequest<TestSampleAdminDto[]>("/admin/orders/tests").then((toApi) => {
+          testOrders = groupAdminSamples(toApi || []);
+          testOrdersLoaded = true;
+          mergeAdminOrders();
+        });
+
+        await Promise.all([overviewTask, matsTask, labsTask, outsTask, testsTask, moTask, toTask]);
       } else if (role === "client") {
-        const [profile, outsApi, matsApi, testsApi, moApi, toApi] = await Promise.all([
-          apiRequest<LabDto>("/lab/profile"),
-          apiRequest<OutlabPublicDto[]>("/lab/outlabs"),
-          apiRequest<MaterialDto[]>("/lab/materials"),
-          apiRequest<TestForLabDto[]>("/lab/tests"),
-          apiRequest<MaterialOrderDto[]>("/lab/orders/materials"),
-          apiRequest<TestOrderForLabDto[]>("/lab/orders/tests"),
-        ]);
-        if (syncGenRef.current !== gen) return;
-        setLabs([mapLab(profile)]);
-        setOuts((outsApi || []).map(mapOutlabPublic));
-        setMats((matsApi || []).map(mapMaterial));
-        setTests((testsApi || []).map(mapLabCatalogTest));
-        setOrders([...(moApi || []).map(mapMaterialOrder), ...(toApi || []).map(mapLabTestOrder)]);
+        let matOrders: MaterialOrder[] = [];
+        let testOrders: TestOrder[] = [];
+        let matOrdersLoaded = false;
+        let testOrdersLoaded = false;
+        const mergeLabOrders = () => {
+          if (syncGenRef.current !== gen) return;
+          if (matOrdersLoaded || testOrdersLoaded) {
+            setOrders([...matOrders, ...testOrders]);
+          }
+        };
+
+        const profileTask = apiRequest<LabDto>("/lab/profile").then((profile) => {
+          if (syncGenRef.current === gen && profile) setLabs([mapLab(profile)]);
+        });
+        const outsTask = apiRequest<OutlabPublicDto[]>("/lab/outlabs").then((outsApi) => {
+          if (syncGenRef.current === gen) setOuts((outsApi || []).map(mapOutlabPublic));
+        });
+        const matsTask = apiRequest<MaterialDto[]>("/lab/materials").then((matsApi) => {
+          if (syncGenRef.current === gen) setMats((matsApi || []).map(mapMaterial));
+        });
+        const testsTask = apiRequest<TestForLabDto[]>("/lab/tests").then((testsApi) => {
+          if (syncGenRef.current === gen) setTests((testsApi || []).map(mapLabCatalogTest));
+        });
+        const moTask = apiRequest<MaterialOrderDto[]>("/lab/orders/materials").then((moApi) => {
+          matOrders = (moApi || []).map(mapMaterialOrder);
+          matOrdersLoaded = true;
+          mergeLabOrders();
+        });
+        const toTask = apiRequest<TestOrderForLabDto[]>("/lab/orders/tests").then((toApi) => {
+          testOrders = (toApi || []).map(mapLabTestOrder);
+          testOrdersLoaded = true;
+          mergeLabOrders();
+        });
+
+        await Promise.all([profileTask, outsTask, matsTask, testsTask, moTask, toTask]);
       } else {
-        const [profile, samplesApi, testsApi] = await Promise.all([
-          apiRequest<OutlabPublicDto>("/outlab/profile"),
-          apiRequest<TestSampleForOutlabDto[]>("/outlab/samples"),
-          apiRequest<TestForOutlabDto[]>("/outlab/my-tests"),
-        ]);
-        if (syncGenRef.current !== gen) return;
-        const myOutlabId = entityId || profile.id;
-        setOuts([mapOutlabPublic(profile)]);
-        setTests((testsApi || []).map((t) => mapOutlabTest(t, myOutlabId)));
-        setOrders(groupOutlabSamples(samplesApi || [], myOutlabId));
+        const myOutlabIdRef = { id: entityId || "" };
+        const profileTask = apiRequest<OutlabPublicDto>("/outlab/profile").then((profile) => {
+          if (syncGenRef.current !== gen || !profile) return;
+          if (!myOutlabIdRef.id) myOutlabIdRef.id = profile.id;
+          setOuts([mapOutlabPublic(profile)]);
+        });
+        const testsTask = apiRequest<TestForOutlabDto[]>("/outlab/my-tests").then((testsApi) => {
+          if (syncGenRef.current === gen) {
+            const id = myOutlabIdRef.id || entityId || "";
+            setTests((testsApi || []).map((t) => mapOutlabTest(t, id)));
+          }
+        });
+        const samplesTask = apiRequest<TestSampleForOutlabDto[]>("/outlab/samples").then((samplesApi) => {
+          if (syncGenRef.current === gen) {
+            const id = myOutlabIdRef.id || entityId || "";
+            setOrders(groupOutlabSamples(samplesApi || [], id));
+          }
+        });
+
+        await Promise.all([profileTask, testsTask, samplesTask]);
       }
     },
     []

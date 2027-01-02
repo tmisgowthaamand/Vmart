@@ -217,7 +217,14 @@ export function OverviewScreen({
               style={{ display: "block", lineHeight: 1.1, fontWeight: 700, letterSpacing: "-0.025em", color: "#0C1B42" }}
               className="mt-2.5 break-words text-[clamp(18px,4.8vw,32px)] tabular-nums sm:mt-4"
             >
-              {card.value}
+              {overview ? (
+                card.value
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-[1em] w-24 animate-pulse rounded-md bg-[#E8ECF2] align-middle"
+                />
+              )}
             </b>
             <small className="mb-2.5 mt-1 block min-h-[16px] text-[11.5px] text-[#5F6678] sm:mb-4">{card.note || ""}</small>
             <span
@@ -233,7 +240,10 @@ export function OverviewScreen({
 
       <h2 style={H2_STYLE}>Outlab tests/services waiting for your price ({overview ? waitingTests.length : dash})</h2>
       {!overview ? (
-        <p style={EMPTY_STYLE}>Loading…</p>
+        <div style={{ ...CARD_STYLE, padding: "18px 22px" }} aria-busy="true" aria-label="Loading tests waiting for price">
+          <div className="h-4 w-2/3 animate-pulse rounded bg-[#E8ECF2]" />
+          <div className="mt-3 h-3.5 w-1/2 animate-pulse rounded bg-[#F0F2F6]" />
+        </div>
       ) : waitingTests.length === 0 ? (
         <p style={EMPTY_STYLE}>No tests are waiting for pricing.</p>
       ) : (
@@ -244,7 +254,9 @@ export function OverviewScreen({
         Outlab changes waiting for your review ({overview ? overview.testsAwaitingReviewCount ?? reviewTests.length : dash})
       </h2>
       {!overview ? (
-        <p style={EMPTY_STYLE}>Loading…</p>
+        <div style={{ ...CARD_STYLE, padding: "18px 22px" }} aria-busy="true" aria-label="Loading outlab changes">
+          <div className="h-4 w-1/2 animate-pulse rounded bg-[#E8ECF2]" />
+        </div>
       ) : reviewTests.length === 0 ? (
         <p style={EMPTY_STYLE}>No outlab changes are waiting for review.</p>
       ) : (
@@ -253,7 +265,9 @@ export function OverviewScreen({
 
       <h2 style={H2_STYLE}>Low and out of stock</h2>
       {!overview ? (
-        <p style={EMPTY_STYLE}>Loading…</p>
+        <div style={{ ...CARD_STYLE, padding: "18px 22px" }} aria-busy="true" aria-label="Loading stock status">
+          <div className="h-4 w-3/5 animate-pulse rounded bg-[#E8ECF2]" />
+        </div>
       ) : lowStockMats.length === 0 ? (
         <div style={{ ...CARD_STYLE, padding: "22px 24px", fontSize: 15, color: "#4F5870", gap: 10 }} className="flex items-center">
           <CheckCircle2 size={20} color="#5F6678" />

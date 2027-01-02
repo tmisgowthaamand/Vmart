@@ -144,21 +144,29 @@ export function AdminPortal() {
   const [inviteTarget, setInviteTarget] = useState<InviteTarget | null>(null);
   const [docsOutlab, setDocsOutlab] = useState<Outlab | null>(null);
 
-  // Server KPIs (FA-04) and load state (FA-19). The store also refreshes the
-  // overview after every mutation; this call covers the first visit and retries.
+  // Server KPIs (FA-04) and load state (FA-19). store.tsx already fetches /admin/overview
+  // in parallel inside syncRoleDataFromApi on login; sync loadState when it lands and only
+  // fetch directly if it still hasn't arrived after a brief fallback delay (avoids duplicate call).
   const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(overview ? "ready" : "loading");
   useEffect(() => {
+    if (overview) setLoadState("ready");
+  }, [overview]);
+  useEffect(() => {
+    if (overview) return;
     let alive = true;
-    void (async () => {
-      const res = await loadOverview();
-      if (alive) setLoadState(res.ok ? "ready" : "error");
-    })();
+    const timer = setTimeout(() => {
+      void (async () => {
+        const res = await loadOverview();
+        if (alive) setLoadState(res.ok ? "ready" : "error");
+      })();
+    }, 3500);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
-    // Run once when the portal opens; loadOverview is recreated on every store render.
+    // Run only while overview is still missing; loadOverview is recreated on every store render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [overview]);
   const retryLoad = async () => {
     setLoadState("loading");
     const res = await refresh();
