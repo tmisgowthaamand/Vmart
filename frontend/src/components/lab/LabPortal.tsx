@@ -167,12 +167,16 @@ export function LabPortal() {
 
   // Only reveal the Retry button if initial profile sync fails or takes longer than 6 seconds.
   useEffect(() => {
-    if (currentLab) {
+    if (currentLab) return;
+    let isActive = true;
+    const timer = setTimeout(() => {
+      if (isActive) setLoadStalled(true);
+    }, 6000);
+    return () => {
+      isActive = false;
+      clearTimeout(timer);
       setLoadStalled(false);
-      return;
-    }
-    const timer = setTimeout(() => setLoadStalled(true), 6000);
-    return () => clearTimeout(timer);
+    };
   }, [currentLab]);
 
   // FL-13: first sync still running or failed.

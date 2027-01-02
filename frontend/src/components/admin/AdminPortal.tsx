@@ -147,10 +147,9 @@ export function AdminPortal() {
   // Server KPIs (FA-04) and load state (FA-19). store.tsx already fetches /admin/overview
   // in parallel inside syncRoleDataFromApi on login; sync loadState when it lands and only
   // fetch directly if it still hasn't arrived after a brief fallback delay (avoids duplicate call).
-  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(overview ? "ready" : "loading");
-  useEffect(() => {
-    if (overview) setLoadState("ready");
-  }, [overview]);
+  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
+    () => overview ? "ready" : "loading"
+  );
   useEffect(() => {
     if (overview) return;
     let alive = true;
